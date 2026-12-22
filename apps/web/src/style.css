@@ -34,3 +34,4 @@ footer{bottom:5%;padding:15px;background:#07090ddd}footer input{width:50%}
 @media(max-width:740px),(max-height:520px){header,.bottom{font-size:8px}.location{display:none}h1{font-size:min(23vw,18vh)}section p{margin:2vh 0}nav{margin-top:1vh}#stats{top:2%}#time{font-size:32px;top:11%}header span{gap:5px}article{left:5%}}
 
 body{background:#07090d;color:white;margin:0}
+.urgent #time{color:#ff3159}.urgent .hud{box-shadow:inset 0 0 80px #ff002d55}

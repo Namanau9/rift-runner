@@ -40,7 +40,7 @@ function deck(kind:number){
    for(let y=0;y<1024;y+=32)c.fillRect(x-5,y,14,3)
   }
   c.fillStyle=signal
-  c.fillRect(0,4,512,12); c.fillRect(0,1008,512,12)
+  c.fillRect(0,4,512,28);c.fillRect(64,148,384,6);c.font='bold 30px monospace';c.fillText('JUMP',220,194); c.fillRect(0,1008,512,12)
   for(let i=0;i<512;i+=24){
    c.fillStyle='#101720';c.beginPath();c.moveTo(i,4);c.lineTo(i+9,4);c.lineTo(i,16);c.lineTo(i-9,16);c.fill()
   }

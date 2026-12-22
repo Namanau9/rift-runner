@@ -95,7 +95,7 @@ function step(dt:number){
  const n=Math.floor(t*8)
  if(n!==Math.floor(before*8))beat(n,speed,left,world)
  if(Math.floor(t*30)>Math.floor(before*30)||!track.count)track.add(t,p,look.yaw,look.pitch,gate)
- if(p.pos.y< -10){fail();return}
+ if(p.pos.y< -16){fail();return}
  const {x,y,z,c}=level.gates[gate],pos=p.pos
  const plate=level.plates[gate]
  if(plate&&[pos,...level.ghosts.filter(g=>g.visible).map(g=>g.position)].some(a=>a.distanceTo(plate.position)<1.9))plate.material.color.set('#00ff88')
@@ -138,12 +138,13 @@ function frame(now:number){
  cam.fov+=(save.fov+(save.reduced?0:Math.min(18,speed*.65))-cam.fov)*Math.min(1,dt*8)
  const g=level.gates[gate]
  if(g){
- hud('time',mode==='Practice'?'∞':Math.max(0,60-t).toFixed(2))
+ document.body.classList.toggle('urgent',mode!=='Practice'&&t>45);hud('time',mode==='Practice'?'∞':Math.max(0,60-t).toFixed(2))
  hud('stats','LOOP '+loop+'   /   '+gate+' OF '+rings.length+'    •    '+score+' PTS   ×'+combo)
  hud('speed',Math.round(speed*3.6)+' KM/H')
  hud('phase',(fracture?'FRACTURE':'BASE')+'   /   '+(p.cooldown>0?p.cooldown.toFixed(1):'DASH READY')+'   /   E '+(ability>0?ability.toFixed(1):save.ability)+'   /   SLOW '+Math.max(0,slow).toFixed(1))
  hud('dot',anchor?'◇':'＋')
- hud('hint',t<until?warning:p.pos.z<g.z-2?'Turn back • missed gate':g.c==='B'&&!fracture?'Q   /   Shift to cyan rooftops':g.c==='P'?'Touch violet pad on left • echoes can help':g.c==='S'?'C   /   Slide under beam':keys.has('Tab')?Math.round(fps)+' FPS • '+renderer.info.render.calls+' draws':(g.x-p.pos.x>2?'→ ':g.x-p.pos.x< -2?'← ':'')+Math.round(p.pos.distanceTo(new V(g.x,g.y,g.z)))+' M   /   '+(g.c==='A'?'Hold click to grapple':'Next gate'))
+ const gap=p.pos.z-g.z-(gate?13:11)
+ hud('hint',p.grounded&&gap<4.3&&gap>-.4?(g.c==='B'&&!fracture?'Q + SPACE   /   Shift and jump':'SPACE   /   Jump now'):t<until?warning:p.pos.z<g.z-2?'Turn back • missed gate':g.c==='B'&&!fracture?'Q   /   Shift to cyan rooftops':g.c==='P'?'Touch violet pad on left • echoes can help':g.c==='S'?'C   /   Slide under beam':keys.has('Tab')?Math.round(fps)+' FPS • '+renderer.info.render.calls+' draws':(g.x-p.pos.x>2?'→ ':g.x-p.pos.x< -2?'← ':'')+Math.round(p.pos.distanceTo(new V(g.x,g.y,g.z)))+' M   /   '+(g.c==='A'?'Hold click to grapple':'Next gate'))
  }
  }else if(page()==='Rewind'||page()==='Replay'){
  const rev=page()==='Rewind'
@@ -156,7 +157,7 @@ function frame(now:number){
  const seek=document.querySelector<HTMLInputElement>('#seek');if(seek)seek.value=String(replay.time/track.duration)
  }
  animate(save.reduced?0:clock,fracture,cam.position.z)
- roofs.forEach((r,i)=>r.visible=!menu||i===0?r.visible=level.boxes[i].kind!==(fracture?1:2):false)
+ roofs.forEach((r,i)=>r.visible=(!menu||i===0)&&level.boxes[i].kind!==(fracture?1:2))
  rings.forEach((r,i)=>{r.visible=!menu&&(page()==='Replay'||i>=gate);r.rotation.z=clock*.7;hooks[i].visible=!menu;hooks[i].rotation.y=clock})
  memory.visible=memory.visible&&!menu;memory.rotation.y=clock
  boss.visible=laser.visible=!menu&&idx%5===4

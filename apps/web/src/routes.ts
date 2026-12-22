@@ -10,7 +10,7 @@ export const plans=['...B..','L.R.BA.','S.LB.R.','ARB.LBA.','LBR.ASL.',
 export const daily=()=>Number(new Date().toISOString().slice(0,10).replaceAll('-',''))
 export function generate(seed:number){
 let s=seed>>>0
-return Array.from({length:9},()=>{s=(Math.imul(1664525,s)+1013904223)>>>0;return '.LRASBUD'[s%8===0?0:(s>>>16)%8]}).join('')
+return Array.from({length:9},()=>{s=(Math.imul(1664525,s)+1013904223)>>>0;return '.LRASBUD'[(s>>>16)%8]}).join('')
 }
 export function route(plan:string){
 const boxes:Box[]=[], gates:{x:number,y:number,z:number,c:string}[]=[]

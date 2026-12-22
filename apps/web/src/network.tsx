@@ -10,7 +10,7 @@ async function api(path:string,data?:unknown,method=data?'POST':'GET'){
 export function Network({submit=false}){
  const {index,time,score}=ui(),[level,setLevel]=useState(index+1),[msg,status]=useState(''),[user,setUser]=useState(''),[pw,password]=useState('')
  const button=(label:string,fn:()=>Promise<string>)=><button key={label} onClick={()=>{status('Connecting…');fn().then(status).catch(e=>status(String(e)))}}>{label}</button>
- if(submit)return token?button('Submit unverified run',async()=>{await api('/runs',{level:index+1,time_ms:Math.round(time*1000),score});return 'Submitted'}):null
+ if(submit)return token?<>{msg||button('Submit unverified run',async()=>{await api('/runs',{level:index+1,time_ms:Math.round(time*1000),score});return 'Submitted'})}</>:null
  return <><select value={level} onChange={e=>{setLevel(+e.target.value);status('')}}>{names.map((s,i)=><option key={s} value={i+1}>{s}</option>)}</select>
  {button('View unverified times',async()=>{const a=await api('/leaderboards?level='+level);return a.map((r:{username:string,time_ms:number})=>r.username+' '+r.time_ms/1000+'s').join(' • ')||'No runs yet'})}
  <p>{msg}</p>
