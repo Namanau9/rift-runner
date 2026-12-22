@@ -1,3 +1,4 @@
+import {threats} from './threats'
 import * as T from 'three'
 import {city,roof} from './city'
 import {route} from './routes'
@@ -20,10 +21,7 @@ export function stage(plan:string,world:number,seed:number){
  const m=gates[Math.floor(gates.length/2)]
  const memory=mesh(new T.IcosahedronGeometry(.48),'#dfff56',m.x+4,m.y+1,m.z)
  const cable=mesh(new T.CylinderGeometry(.035,.035,1,6),save.tint,0,0,0)
- const boss=mesh(new T.IcosahedronGeometry(4,1),'#ff214e',0,11,-43)
- boss.material.wireframe=true
- boss.add(new T.Mesh(new T.OctahedronGeometry(1.6),new T.MeshBasicMaterial({color:'#ff204e'})))
- const laser=mesh(new T.BoxGeometry(9,.24,.42),'#ff1745',0,1,-12)
+ const threat=threats(scene,world)
  const ghosts=Array.from({length:3},(_,i)=>{
  const group=add(new T.Group())
  const mat=new T.MeshBasicMaterial({color:[save.tint,'#b587ff','#90ffc1'][i],transparent:true,opacity:.52,depthWrite:false})
@@ -35,5 +33,5 @@ export function stage(plan:string,world:number,seed:number){
  scene.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.Line||o instanceof T.Points){o.geometry.dispose();if(o instanceof T.InstancedMesh)o.dispose();for(const m of [o.material].flat())materials.add(m)}})
  materials.forEach(m=>{for(const value of Object.values(m))if(value instanceof T.Texture)value.dispose();m.dispose()})
  }
- return {scene,animate,boxes,gates,roofs,rings,hooks,plates,memory,cable,boss,laser,ghosts,dispose}
+ return {scene,animate,boxes,gates,roofs,rings,hooks,plates,memory,cable,threat,ghosts,dispose}
 }

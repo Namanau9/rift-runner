@@ -10,9 +10,9 @@ import {get,set} from 'idb-keyval'
 
 let renderer:T.WebGLRenderer,level:ReturnType<typeof stage>,p:Player
 const cam=new T.PerspectiveCamera(80,1,.06,700),up=new V(0,1,0)
-let t=0,idx=0,mode='Campaign',world=0,gate=0,clock=0,slow=4,ability=0,score=0,combo=0,lastGate=0,loop=1,warning='',until=0,acc=0,scale=1,fps=60,anchor:T.Vector3|null=null,track=new Track(),echoes:Track[]=[],sector=0
+let dangerText='',t=0,idx=0,mode='Campaign',world=0,gate=0,clock=0,slow=4,ability=0,score=0,combo=0,lastGate=0,loop=1,warning='',until=0,acc=0,scale=1,fps=60,anchor:T.Vector3|null=null,track=new Track(),echoes:Track[]=[],sector=0
 export const replay={time:0,speed:1,chase:true}
-const hud=(id:string,s:string)=>{const e=document.getElementById(id);if(e)e.textContent=s}
+const hud=(id:string,s:string)=>{const e=document.getElementById(id);if(e)e.textContent=matchMedia('(pointer:coarse)').matches?s.replace('SPACE','TAP').replace('Q + ','SHIFT + ').replace('Q   /','SHIFT   /').replace('C   /','SLIDE   /').replace('Hold click','Hold hook'):s}
 function size(){
  cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()
  renderer.setPixelRatio(({'Potato':.45,Low:.65,Balanced:.85,High:1,Ultra:1.5} as Record<string,number>)[save.quality]??scale)
@@ -42,7 +42,7 @@ function reset(){
  p.reset();keys.clear();look.yaw=look.pitch=gate=t=combo=lastGate=ability=acc=0
  slow=4;score=sector*5000;track=new Track();level.memory.visible=true
  level.plates.forEach(o=>{if(o)o.material.color.set('#985cff')})
- say(loop===1?'VANTA  //  Wake up, Runner.   W to run • Space to jump':'Timeline '+loop+'  //  '+echoes.length+' echoes active',3)
+ say(loop===1?(matchMedia('(pointer:coarse)').matches?'Drag left stick to run • Tap jump at edge':'VANTA  //  Wake up, Runner.   W to run • Space to jump'):'Timeline '+loop+'  //  '+echoes.length+' echoes active',3)
 }
 function say(s:string,d=1.4){warning=s;until=t+d}
 export function pause(){if(page()==='Play'){show('Paused');keys.clear();document.exitPointerLock?.()}}
@@ -71,6 +71,7 @@ export function action(k:string){
 function finish(){
  const key=mode==='Daily Rift'?'D'+daily():mode==='Campaign'||mode==='Ghost Race'?String(idx):''
  if(key&&(!save.best[key]||save.best[key]>t)){save.best[key]=t;set('best'+key,track).catch(()=>ui.setState({notice:'Replay storage unavailable'}))}
+ if(mode==='Time Attack')save.best['T'+idx]=Math.min(t,save.best['T'+idx]||Infinity)
  if(mode==='Campaign')save.level=Math.max(save.level,Math.min(idx+1,24))
  persist();tone(540,.65,.25,'triangle',1620)
  ui.setState({page:'Results',time:t,score:score+Math.max(0,Math.round((60-t)*100))})
@@ -102,7 +103,9 @@ function step(dt:number){
  if(level.memory.visible&&pos.distanceTo(level.memory.position)<2){
  level.memory.visible=false;score+=750;say('Memory recovered  //  The city remembers.');tone(1000)
  if(mode==='Campaign'&&!save.memories.includes(idx)){save.memories.push(idx);persist()}}
- if(level.laser.visible&&Math.abs(pos.z-level.laser.position.z)<.45&&Math.abs(pos.x-level.laser.position.x)<4.5&&pos.y<level.laser.position.y+.13&&pos.y+1.6>level.laser.position.y){fail();return}
+ const danger=level.threat.update(idx,mode,sector,t,level.gates,gate,p,level.ghosts)
+ if(danger.hit){fail();return}
+ dangerText=danger.text
  if(Math.abs(pos.z-z)<1.6&&Math.abs(pos.x-x)<3.5&&pos.y>y-.6&&pos.y<y+6){
  if(c==='B'&&!p.fracture){say('Q   //   Shift to fracture');return}
  if(plate&&plate.material.color.getHex()!==0x00ff88){say('Activate violet pad to the left');return}
@@ -120,7 +123,7 @@ function frame(now:number){
  adjust=clock+3;scale=Math.max(.5,Math.min(1,scale+(fps<43?-.15:fps>57?.05:0)));size()
  }
  const menu=!['Play','Results','Paused','Replay','Rewind','Deleted'].includes(page())
- const {scene,animate,roofs,rings,hooks,boss,laser,ghosts,cable,memory}=level
+ const {scene,animate,roofs,rings,hooks,threat,ghosts,cable,memory}=level
  let fracture=p.fracture
  if(menu){
  cam.position.set(0,2,0);cam.rotation.set(.13+(save.reduced?0:-look.y*.06),-.38+(save.reduced?0:Math.sin(clock*.17)*.03-look.x*.1),0,'YXZ');cam.fov=66
@@ -140,7 +143,7 @@ function frame(now:number){
  if(g){
  document.body.classList.toggle('urgent',mode!=='Practice'&&t>45);hud('time',mode==='Practice'?'∞':Math.max(0,60-t).toFixed(2))
  hud('stats','LOOP '+loop+'   /   '+gate+' OF '+rings.length+'    •    '+score+' PTS   ×'+combo)
- hud('speed',Math.round(speed*3.6)+' KM/H')
+ hud('danger',dangerText);hud('speed',Math.round(speed*3.6)+' KM/H')
  hud('phase',(fracture?'FRACTURE':'BASE')+'   /   '+(p.cooldown>0?p.cooldown.toFixed(1):'DASH READY')+'   /   E '+(ability>0?ability.toFixed(1):save.ability)+'   /   SLOW '+Math.max(0,slow).toFixed(1))
  hud('dot',anchor?'◇':'＋')
  const gap=p.pos.z-g.z-(gate?13:11)
@@ -160,12 +163,7 @@ function frame(now:number){
  roofs.forEach((r,i)=>r.visible=(!menu||i===0)&&level.boxes[i].kind!==(fracture?1:2))
  rings.forEach((r,i)=>{r.visible=!menu&&(page()==='Replay'||i>=gate);r.rotation.z=clock*.7;hooks[i].visible=!menu;hooks[i].rotation.y=clock})
  memory.visible=memory.visible&&!menu;memory.rotation.y=clock
- boss.visible=laser.visible=!menu&&idx%5===4
- if(boss.visible){
- const g=level.gates[Math.min(gate,rings.length-1)]
- boss.position.set(Math.sin(t)*6,g.y+10,g.z-14);boss.rotation.y=t
- laser.position.set(g.x+[0,2,0,3,2][world]*Math.sin(t*3),g.y+.45,g.z+5+[0,0,2,1,3][world]*Math.sin(3*t))
- }
+ threat.rig.visible=!menu
  cable.visible=!!p.grapple&&!menu
  if(p.grapple){
  const a=cam.position.clone();a.y-=.28;a.x+=.24

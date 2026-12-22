@@ -35,3 +35,4 @@ footer{bottom:5%;padding:15px;background:#07090ddd}footer input{width:50%}
 
 body{background:#07090d;color:white;margin:0}
 .urgent #time{color:#ff3159}.urgent .hud{box-shadow:inset 0 0 80px #ff002d55}
+#danger{right:4%;top:5%;color:#ffb898;text-align:right}@media(max-width:900px){#danger{font-size:9px;top:2%;max-width:35%}}

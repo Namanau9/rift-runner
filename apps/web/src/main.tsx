@@ -25,7 +25,7 @@ function App(){
  const nav=(s:string,fn=()=>show(s))=><button key={s} onClick={fn}>{s}</button>
  if(page==='Boot')return <aside>Loading physics and skyline…</aside>
  if(page==='Context lost'||page==='Error')return <aside>WebGL 2 unavailable. Enable hardware acceleration and reload. {notice}</aside>
- if(page==='Play')return <><div className="hud"><div id="stats"/><b id="time"/><div id="hint"/><div id="dot"/><b id="speed"/><div id="phase"/></div><Touch/></>
+ if(page==='Play')return <><div className="hud"><div id="stats"/><div id="danger"/><b id="time"/><div id="hint"/><div id="dot"/><b id="speed"/><div id="phase"/></div><Touch/></>
  if(page==='Rewind')return <div className="collapse">TIMELINE LOST</div>
  if(page==='Replay')return <footer>{nav('Exit',()=>show('Results'))}<input id="seek" type="range" step=".001" max="1" onChange={e=>replay.time=+e.target.value*time}/>{nav(replay.speed+'×',()=>{replay.speed=replay.speed===2?.5:replay.speed*2;update(n=>n+1)})}{nav(replay.chase?'Chase':'First person',()=>{replay.chase=!replay.chase;update(n=>n+1)})}</footer>
  return <main onClickCapture={()=>{audio();tone(600,.06)}}>
