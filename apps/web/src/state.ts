@@ -4,6 +4,7 @@ import { get, set } from "idb-keyval";
 export const save = {
   version: 1,
   level: 0,
+  endings: [] as string[],
   splits: {} as Record<number, number[]>,
   best: {} as Record<string, number>,
   memories: [] as number[],

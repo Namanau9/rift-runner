@@ -1,3 +1,4 @@
+import { memories, chapter, synchronized } from "./story";
 import { arms } from "./arms";
 import * as T from "three";
 import R from "@dimforge/rapier3d-compat";
@@ -21,6 +22,7 @@ let streak = "",
   moves = new Set<string>(),
   splitTimes: number[] = [];
 export let dailySeed: number | undefined;
+let padUntil = 0;
 let dangerText = "",
   t = 0,
   idx = 0,
@@ -121,13 +123,16 @@ export function start(index = 0, m = "Campaign", next = false, seed?: number) {
   world = Math.floor(idx / 5);
   sector = next ? sector + 1 : 0;
   build(
-    mode === "Daily Rift"
-      ? generate(dailySeed!)
-      : mode === "Infinite Run"
-        ? generate(853 + sector)
-        : mode === "Custom"
-          ? save.custom
-          : plans[idx],
+    chapter(mode)?.plan ??
+      (mode === "Echo Lab"
+        ? "PB."
+        : mode === "Daily Rift"
+          ? generate(dailySeed!)
+          : mode === "Infinite Run"
+            ? generate(853 + sector)
+            : mode === "Custom"
+              ? save.custom
+              : plans[idx]),
   );
   echoes = [];
   loop = 1;
@@ -152,6 +157,7 @@ export function start(index = 0, m = "Campaign", next = false, seed?: number) {
 }
 function reset() {
   streak = split = "";
+  padUntil = 0;
   moves.clear();
   splitTimes = [];
   p.reset();
@@ -268,6 +274,7 @@ export function action(k: string) {
   }
 }
 function finish() {
+  if (chapter(mode) && !save.endings.includes(mode)) save.endings.push(mode);
   if (track.duration < t - 1e-5) track.add(t, p, look.yaw, look.pitch, gate);
   const key =
     mode === "Daily Rift"
@@ -401,20 +408,32 @@ function step(dt: number) {
   const { x, y, z, c } = level.gates[gate],
     pos = p.pos;
   const plate = level.plates[gate];
-  if (
-    plate &&
-    [pos, ...level.ghosts.filter((g) => g.visible).map((g) => g.position)].some(
-      (a) => a.distanceTo(plate.position) < 1.9,
-    )
-  ) {
-    if (plate.material.color.getHex() !== 0x00ff88) track.event(t, "pad", gate);
-    plate.material.color.set("#00ff88");
+  const sync = synchronized(mode, gate);
+  const occupying = plate && pos.distanceTo(plate.position) < 1.9;
+  if (plate) {
+    const onPad = echoes.some(
+      (tr, i) =>
+        t <= tr.duration &&
+        new V()
+          .fromArray(tr.sample(t), 1)
+          .add(p.ability.echoOffset(i))
+          .distanceTo(plate.position) < 1.9,
+    );
+    if (onPad || (!sync && occupying)) {
+      if (plate.material.color.getHex() !== 0x00ff88) {
+        track.event(t, "pad", gate);
+        tone(720);
+        if (onPad) moves.add("Echo link");
+      }
+      padUntil = sync ? t + 1.6 : Infinity;
+    }
+    plate.material.color.set(t <= padUntil ? "#00ff88" : "#985cff");
   }
   if (level.memory.visible && pos.distanceTo(level.memory.position) < 2) {
     level.memory.visible = false;
     track.event(t, "memory", gate);
     score += 750;
-    say("Memory recovered  //  The city remembers.");
+    say("VANTA  //  " + memories[idx], 4);
     tone(1000);
     if (mode === "Campaign" && !save.memories.includes(idx)) {
       save.memories.push(idx);
@@ -436,6 +455,14 @@ function step(dt: number) {
     return;
   }
   dangerText = danger.text;
+  if (sync)
+    dangerText =
+      padUntil >= t
+        ? "Echo linked • pass gate now"
+        : occupying
+          ? "Hold 3 seconds, then restart • R"
+          : "Record the left pad, then race your echo";
+
   if (danger.blocked) return;
   if (
     Math.abs(pos.z - z) < 1.6 &&
@@ -448,7 +475,11 @@ function step(dt: number) {
       return;
     }
     if (plate && plate.material.color.getHex() !== 0x00ff88) {
-      say("Activate violet pad to the left");
+      say(
+        sync
+          ? "An echo must hold the violet pad"
+          : "Activate violet pad to the left",
+      );
       return;
     }
     track.event(t, "gate", gate);
@@ -463,6 +494,7 @@ function step(dt: number) {
             : "")
         : "";
     gate++;
+    padUntil = 0;
     combo = t - lastGate < 3.5 ? combo + 1 : 1;
     lastGate = t;
     const bonus = 100 * combo + Math.floor(speed * 10) + moves.size * 150;

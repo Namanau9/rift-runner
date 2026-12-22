@@ -1,3 +1,4 @@
+import { memories, chapter, endings } from "./story";
 import { abilities } from "./abilities";
 import { upgrade } from "./game";
 import { createRoot } from "react-dom/client";
@@ -234,11 +235,16 @@ function App() {
                 "Ghost Race",
                 "Hardcore",
                 "Infinite Run",
-              ].map((s) => nav(s, () => start(choice, s)))}
+                "Echo Lab",
+              ].map((s) =>
+                nav(s, () => start(s === "Echo Lab" ? 0 : choice, s)),
+              )}
               {nav("Level Editor")}
               <p>
-                Ghost Race uses your best campaign run. Practice removes the
-                timer. Infinite Run links seeded courses.
+                Echo Lab • Stand on the violet pad for three seconds. Restart
+                and cross the gate as your echo reaches the pad. Ghost Race uses
+                your best campaign run. Practice removes the timer. Infinite Run
+                links seeded courses.
               </p>
             </>
           )}
@@ -288,14 +294,13 @@ function App() {
               <p>
                 {time.toFixed(2)} s &nbsp; / &nbsp; {score} points
               </p>
-              {mode === "Campaign" && index === 24 && (
-                <p>
-                  {save.memories.length === 25
-                    ? "VANTA // All copies awake. Welcome home."
-                    : save.memories.length >= 10
-                      ? "REWRITE // The timelines breathe again."
-                      : "ESCAPE // Beyond the city, silence."}
-                </p>
+              {mode === "Campaign" && index === 24 && <Endings />}
+              {chapter(mode) && (
+                <>
+                  <h3>{mode}</h3>
+                  <p>{chapter(mode)?.text}</p>
+                  <Endings />
+                </>
               )}
               {mode === "Campaign" &&
                 index < 24 &&
@@ -361,7 +366,15 @@ function App() {
           {page === "Archives" && (
             <>
               <Guide />
-              <p>Memories {save.memories.length}/25</p>
+              <details>
+                <summary>Memories {save.memories.length}/25</summary>
+                {save.memories.map((i) => (
+                  <p key={i}>
+                    {number(i)} • {memories[i]}
+                  </p>
+                ))}
+              </details>
+              {save.best[24] && <Endings />}
               {milestones().map(([name, done]) => (
                 <div key={name}>
                   {done ? "✓" : "○"} {name}
@@ -494,6 +507,29 @@ function App() {
         </article>
       )}
     </main>
+  );
+}
+function Endings() {
+  return (
+    <>
+      <p>
+        Choose the last timeline. For violet gates, record an echo on the pad
+        before crossing.
+      </p>
+      {Object.entries(endings).map(([name, e]) => (
+        <button
+          key={name}
+          disabled={save.memories.length < e.need}
+          onClick={() => start(e.index, name)}
+        >
+          {save.endings.includes(name) ? "✓ " : ""}
+          {name}
+          {save.memories.length < e.need
+            ? " • " + e.need + " memories required"
+            : ""}
+        </button>
+      ))}
+    </>
   );
 }
 function Guide() {
