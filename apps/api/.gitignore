@@ -1,0 +1,7 @@
+.venv/
+*.db
+__pycache__/
+.pytest_cache/
+*.log
+*.db-journal
+.ruff_cache/
