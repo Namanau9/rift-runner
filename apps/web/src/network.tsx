@@ -1,0 +1,22 @@
+import {useState} from 'react'
+import {save,ui,persist} from './state'
+import {names} from './routes'
+let token='',revision=0
+async function api(path:string,data?:unknown,method=data?'POST':'GET'){
+ const r=await fetch((import.meta.env.VITE_API_URL||'http://localhost:8000/api/v1')+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(data)})
+ if(!r.ok)throw Error('Request failed '+r.status+(r.status===409?' • check account or cloud revision':''))
+ return r.json()
+}
+export function Network({submit=false}){
+ const {index,time,score}=ui(),[level,setLevel]=useState(index+1),[msg,status]=useState(''),[user,setUser]=useState(''),[pw,password]=useState('')
+ const button=(label:string,fn:()=>Promise<string>)=><button key={label} onClick={()=>{status('Connecting…');fn().then(status).catch(e=>status(String(e)))}}>{label}</button>
+ if(submit)return token?button('Submit unverified run',async()=>{await api('/runs',{level:index+1,time_ms:Math.round(time*1000),score});return 'Submitted'}):null
+ return <><select value={level} onChange={e=>{setLevel(+e.target.value);status('')}}>{names.map((s,i)=><option key={s} value={i+1}>{s}</option>)}</select>
+ {button('View unverified times',async()=>{const a=await api('/leaderboards?level='+level);return a.map((r:{username:string,time_ms:number})=>r.username+' '+r.time_ms/1000+'s').join(' • ')||'No runs yet'})}
+ <p>{msg}</p>
+ {!token?<><input placeholder="Username" value={user} onChange={e=>setUser(e.target.value)}/><input type="password" placeholder="Password" value={pw} onChange={e=>password(e.target.value)}/>
+ {['login','register'].map(k=>button(k,async()=>{token=(await api('/auth/'+k,{username:user,password:pw})).token;revision=0;password('');return 'Signed in'}))}</>:<>
+ {button('Upload progress',async()=>{revision=(await api('/progress',{revision,data:save},'PUT')).revision;return 'Saved'})}
+ {button('Merge records',async()=>{const a=await api('/progress');revision=a.revision;if(a.data?.version===1){save.level=Math.max(save.level,a.data.level);save.memories=Array.from(new Set([...save.memories,...a.data.memories]));for(const k in a.data.best)save.best[k]=Math.min(save.best[k]||Infinity,a.data.best[k]);persist()}return 'Merged'})}
+ {button('Logout',async()=>{await api('/auth/logout');token='';return 'Signed out'})}</>}</>
+}
