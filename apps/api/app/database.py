@@ -40,6 +40,9 @@ class Run(Base):
     time_ms: Mapped[int]
     score: Mapped[int]
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    version: Mapped[int | None]
+    seed: Mapped[int | None] = mapped_column(index=True)
+    route_checked: Mapped[bool] = mapped_column(default=False, server_default="0")
     replay: Mapped[list | None] = mapped_column(JSON)
 
 

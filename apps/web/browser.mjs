@@ -24,6 +24,18 @@ try {
     const snap = (name) =>
       p.screenshot({ path: "test-results/" + name + ".jpg" });
     await snap(mobile ? "mobile-menu" : "menu");
+    if (!mobile && process.env.LOCAL_API_TEST) {
+      await p.getByText("Leaderboards", { exact: true }).click();
+      await p.getByPlaceholder("Username").fill("test" + Date.now());
+      await p.getByPlaceholder("Password").fill("local-test-" + Date.now());
+      await p.getByRole("button", { name: "register" }).click();
+      await p.getByText("Signed in", { exact: true }).waitFor();
+      await p.getByText("Upload progress").click();
+      await p.getByText("Saved", { exact: true }).waitFor();
+      await p.getByText("Merge records").click();
+      await p.getByText("Merged", { exact: true }).waitFor();
+      await p.getByText("Main menu", { exact: false }).click();
+    }
     await p.getByText("Enter Simulation").first().click();
     await p.waitForSelector("#time");
     await p.waitForTimeout(1050);
@@ -68,6 +80,16 @@ try {
         return [frames, document.body.innerText.slice(0, 200)];
       });
       console.log(result, Date.now() - start, "ms");
+      if (process.env.LOCAL_API_TEST) {
+        p.on("response", async (r) => {
+          if (r.status() >= 400)
+            console.log(r.status(), (await r.text()).slice(0, 300));
+        });
+        await p.getByText("Share unverified").click();
+        await p
+          .getByText("Submitted", { exact: true })
+          .waitFor({ timeout: 4000 });
+      }
       await p.getByText("Watch replay").click({ timeout: 3000 });
       await p.waitForSelector("#seek");
       await p.getByText("Exit", { exact: true }).click();

@@ -7,6 +7,7 @@ export const save = {
   splits: {} as Record<number, number[]>,
   best: {} as Record<string, number>,
   memories: [] as number[],
+  hands: true,
   volume: 0.45,
   music: 0.8,
   ambient: 0.7,

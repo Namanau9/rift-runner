@@ -5,7 +5,6 @@ import os
 import secrets
 import time
 from collections import deque
-from datetime import datetime, timezone
 from threading import Lock
 from typing import Annotated
 
@@ -13,11 +12,12 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from .competition import Point, Result, generate, today
 from .database import Level, Login, Run, User, database
 
 app = FastAPI(title="Rift Runner")
@@ -25,7 +25,8 @@ api = APIRouter(prefix="/api/v1")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv(
-        "ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+        "ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173",
     ).split(","),
     allow_methods=["GET", "POST", "PUT"],
     allow_headers=["Authorization", "Content-Type"],
@@ -175,29 +176,16 @@ def save(request: Request, body: Save, auth: Auth, db: DB):
     return Save(revision=body.revision + 1, data=body.data)
 
 
-Coord = Annotated[float, Field(ge=-10000, le=10000)]
-Point = tuple[Coord, Coord, Coord]
-
-
-class Result(BaseModel):
-    level: int = Field(ge=1, le=25)
-    time_ms: int = Field(ge=1000, le=60000)
-    score: int = Field(ge=0, le=10000000)
-    replay: list[Point] | None = Field(default=None, min_length=2, max_length=3601)
-
-
 @api.post("/runs", dependencies=[Depends(RateLimit(15))])
 def submit(request: Request, body: Result, auth: Auth, db: DB):
-    if body.replay:
-        from math import dist
-
-        maximum = 45 * body.time_ms / 1000 / (len(body.replay) - 1) + 0.1
-        if any(dist(a, b) > maximum for a, b in zip(body.replay, body.replay[1:])):
-            raise HTTPException(422, "Implausible velocity")
-    run = Run(user_id=auth.user_id, **body.model_dump())
+    run = Run(
+        user_id=auth.user_id,
+        route_checked=body.version == 1,
+        **body.model_dump(exclude={"events"}),
+    )
     db.add(run)
     db.commit()
-    return {"id": run.id, "verified": False}
+    return {"id": run.id, "verified": False, "route_checked": run.route_checked}
 
 
 @api.get("/leaderboards")
@@ -207,12 +195,39 @@ def leaders(
     offset: int = Query(0, ge=0),
     limit: int = Query(25, ge=1, le=100),
     verified: bool = False,
+    seed: int | None = Query(None, ge=10000101, le=99991231),
+    route_checked: bool | None = None,
 ):
+    filters = [Run.level == level, Run.verified == verified, Run.seed == seed]
+    if route_checked is not None:
+        filters.append(Run.route_checked == route_checked)
+    order = (Run.time_ms, Run.score.desc(), Run.id)
+    if seed is not None:
+        # A runner gets only one daily slot. Rank before paginating.
+        ranked = (
+            select(
+                Run.id,
+                func.row_number()
+                .over(partition_by=Run.user_id, order_by=order)
+                .label("place"),
+            )
+            .where(*filters)
+            .subquery()
+        )
+        filters = [Run.id.in_(select(ranked.c.id).where(ranked.c.place == 1))]
     query = (
-        select(User.username, Run.id, Run.score, Run.time_ms, Run.verified)
+        select(
+            User.username,
+            Run.id,
+            Run.score,
+            Run.time_ms,
+            Run.verified,
+            Run.route_checked,
+            Run.seed,
+        )
         .join(Run)
-        .where(Run.level == level, Run.verified == verified)
-        .order_by(Run.time_ms, Run.score.desc(), Run.id)
+        .where(*filters)
+        .order_by(*order)
         .offset(offset)
         .limit(limit)
     )
@@ -224,12 +239,19 @@ def replay(run_id: int, db: DB):
     run = db.get(Run, run_id)
     if not run or not run.replay:
         raise HTTPException(404, "Replay unavailable")
-    return {"level": run.level, "time_ms": run.time_ms, "samples": run.replay}
+    return {
+        "level": run.level,
+        "time_ms": run.time_ms,
+        "samples": run.replay,
+        "seed": run.seed,
+        "version": run.version,
+    }
 
 
 @api.get("/challenges")
 def daily():
-    return {"seed": int(datetime.now(timezone.utc).strftime("%Y%m%d"))}
+    seed = today()
+    return {"seed": seed, "level": seed % 25 + 1, "version": 1, "plan": generate(seed)}
 
 
 class Map(BaseModel):

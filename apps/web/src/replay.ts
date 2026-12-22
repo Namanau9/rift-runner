@@ -1,9 +1,23 @@
 import type { Player } from "./physics";
 export class Track {
   version = 2;
-  events: { time: number; kind: string; gate: number; point?: number[] }[] = [];
-  event(time: number, kind: string, gate: number, point?: number[]) {
-    this.events.push({ time, kind, gate, point });
+  events: {
+    time: number;
+    kind: string;
+    gate: number;
+    point?: number[];
+    origin?: number[];
+    upgrade?: number;
+  }[] = [];
+  event(
+    time: number,
+    kind: string,
+    gate: number,
+    point?: number[],
+    origin?: number[],
+    upgrade?: number,
+  ) {
+    this.events.push({ time, kind, gate, point, origin, upgrade });
   }
   last(time: number, kind: string) {
     return this.events.findLast((e) => e.time <= time && e.kind === kind);

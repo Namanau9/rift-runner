@@ -304,7 +304,9 @@ function App() {
                 nav("Next sector", () => start(index, mode, true))}
               {nav("Retry", restart)}
               {nav("Watch replay", watch)}
-              {mode === "Campaign" && <Network submit />}
+              {(mode === "Campaign" || mode === "Daily Rift") && (
+                <Network submit />
+              )}
             </>
           )}
           {page === "Loadout" && (
@@ -450,6 +452,13 @@ function App() {
                   )}
                 </select>
               </label>
+              {nav(
+                "Gloves and wrist timer " + (save.hands ? "ON" : "OFF"),
+                () => {
+                  save.hands = !save.hands;
+                  refresh();
+                },
+              )}
               {nav("Reduced motion " + (save.reduced ? "ON" : "OFF"), () => {
                 save.reduced = !save.reduced;
                 refresh();

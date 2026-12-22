@@ -1,3 +1,4 @@
+import { arms } from "./arms";
 import * as T from "three";
 import R from "@dimforge/rapier3d-compat";
 import { Player } from "./physics";
@@ -13,11 +14,13 @@ import { get, set } from "idb-keyval";
 let renderer: T.WebGLRenderer, level: ReturnType<typeof stage>, p: Player;
 const cam = new T.PerspectiveCamera(80, 1, 0.06, 700),
   up = new V(0, 1, 0);
+const hands = arms(cam);
 let streak = "",
   streakUntil = 0,
   split = "",
   moves = new Set<string>(),
   splitTimes: number[] = [];
+export let dailySeed: number | undefined;
 let dangerText = "",
   t = 0,
   idx = 0,
@@ -76,10 +79,12 @@ function size() {
   renderer.setSize(innerWidth, innerHeight);
 }
 function build(plan: string) {
+  cam.removeFromParent();
   level?.dispose();
   p?.dispose();
   level = stage(plan, world, world + 382);
   p = new Player(level.boxes);
+  level.scene.add(cam);
 }
 export async function init() {
   await Promise.all([R.init(), restore()]);
@@ -109,14 +114,15 @@ export function home() {
   document.exitPointerLock?.();
   size();
 }
-export function start(index = 0, m = "Campaign", next = false) {
+export function start(index = 0, m = "Campaign", next = false, seed?: number) {
+  dailySeed = m === "Daily Rift" ? (seed ?? daily()) : undefined;
   idx = index;
   mode = m;
   world = Math.floor(idx / 5);
   sector = next ? sector + 1 : 0;
   build(
     mode === "Daily Rift"
-      ? generate(daily())
+      ? generate(dailySeed!)
       : mode === "Infinite Run"
         ? generate(853 + sector)
         : mode === "Custom"
@@ -225,6 +231,7 @@ export function action(k: string) {
   if (k === "KeyE") {
     const name = skill(),
       spec = abilities.find((a) => a.name === name)!;
+    const origin = p.pos.toArray();
     const reason = p.ability.use(
       name,
       look.yaw,
@@ -237,7 +244,14 @@ export function action(k: string) {
       say(reason);
       return;
     }
-    track.event(t, "ability", gate, p.pos.toArray());
+    track.event(
+      t,
+      "ability",
+      gate,
+      p.pos.toArray(),
+      origin,
+      dailySeed ? 0 : upgrade(),
+    );
     moves.add(name);
     say(p.ability.label || name);
     if (!save.reduced)
@@ -254,9 +268,10 @@ export function action(k: string) {
   }
 }
 function finish() {
+  if (track.duration < t - 1e-5) track.add(t, p, look.yaw, look.pitch, gate);
   const key =
     mode === "Daily Rift"
-      ? "D" + daily()
+      ? "D" + dailySeed
       : mode === "Campaign" || mode === "Ghost Race"
         ? String(idx)
         : "";
@@ -281,20 +296,45 @@ function finish() {
   });
   document.exitPointerLock?.();
 }
+export function runEvents() {
+  return track.events
+    .filter((e) => ["dash", "shift", "ability", "pad"].includes(e.kind))
+    .map((e) => ({
+      kind: e.kind === "pad" ? "plate" : e.kind,
+      time_ms: Math.round(e.time * 1000),
+      ...(e.kind === "ability"
+        ? {
+            name: skill(),
+            upgrade: e.upgrade,
+            position: e.point,
+            origin: e.origin,
+          }
+        : {}),
+    }));
+}
 export function samples() {
   const n = Math.max(2, Math.ceil(t * 15));
   return Array.from({ length: n + 1 }, (_, i) =>
-    Array.from(track.sample((t * i) / n).slice(1, 4)),
+    i === n
+      ? p.pos.toArray()
+      : i === 0
+        ? [0, 0, 0]
+        : Array.from(track.sample((t * i) / n).slice(1, 4)),
   );
 }
-export function challenge(levelId: number, ms: number, points: number[][]) {
+export function challenge(
+  levelId: number,
+  ms: number,
+  points: number[][],
+  seed?: number,
+) {
   const ghost = new Track();
   ghost.data = new Float32Array(points.length * 12);
   points.forEach((point, i) =>
     ghost.data.set([(ms * i) / (points.length - 1) / 1000, ...point], 12 * i),
   );
   ghost.count = points.length;
-  start(levelId - 1, "Challenge");
+  start(levelId - 1, seed ? "Daily Rift" : "Challenge", false, seed);
   echoes = [ghost];
 }
 export function watch() {
@@ -335,7 +375,10 @@ function step(dt: number) {
   if (p.sliding) moves.add("Slide");
   if (p.wall) moves.add("Wall run");
   if (p.grapple) moves.add("Swing");
-  if (p.cooldown > dash) moves.add("Dash");
+  if (p.cooldown > dash) {
+    moves.add("Dash");
+    track.event(t, "dash", gate);
+  }
   if (p.cooldown > dash) tone(80, 0.22, 0.13, "sawtooth", 330);
   const speed = Math.hypot(p.vel.x, p.vel.z),
     left = mode === "Practice" ? 60 : 60 - t;
@@ -640,12 +683,21 @@ function frame(now: number) {
     hooks[i].visible = !menu;
     hooks[i].rotation.y = clock;
   });
-  memory.visible = memory.visible && !menu;
+  if (menu && page() !== "Settings") memory.visible = false;
   memory.rotation.y = clock;
   threat.rig.visible = !menu;
   const movie = page() === "Replay" || page() === "Rewind";
   const point = movie ? track.last(replay.time, "hook")?.point : null;
   const grapple = movie ? (point ? new V().fromArray(point) : null) : p.grapple;
+  const showHands = save.hands && page() === "Play";
+  hands(
+    save.reduced ? 0 : t,
+    mode === "Practice" ? 60 : 60 - t,
+    save.reduced ? 0 : Math.hypot(p.vel.x, p.vel.z),
+    !!grapple,
+    fracture,
+    showHands,
+  );
   cable.visible = !!grapple && !menu;
   if (grapple) {
     const a = movie
@@ -653,6 +705,7 @@ function frame(now: number) {
       : cam.position.clone();
     a.y -= 0.28;
     a.x += 0.24;
+    if (showHands) cam.getObjectByName("launcherTip")?.getWorldPosition(a);
     cable.position.lerpVectors(a, grapple, 0.5);
     cable.scale.y = a.distanceTo(grapple);
     cable.quaternion.setFromUnitVectors(up, grapple.clone().sub(a).normalize());

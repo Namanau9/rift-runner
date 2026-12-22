@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { merge } from "./progress";
 import { save, ui } from "./state";
-import { samples, challenge } from "./game";
-import { names } from "./routes";
+import { samples, challenge, runEvents, dailySeed } from "./game";
+import { names, daily } from "./routes";
 let token = "",
   revision = 0;
 async function api(
@@ -54,16 +54,22 @@ export function Network({ submit = false }) {
   if (submit)
     return token ? (
       <>
-        {msg ||
+        {msg ? (
+          <p role="status">{msg}</p>
+        ) : (
           button("Share unverified run and replay", async () => {
             await api("/runs", {
               level: index + 1,
               time_ms: Math.round(time * 1000),
               score,
               replay: samples(),
+              version: 1,
+              seed: dailySeed,
+              events: runEvents(),
             });
             return "Submitted";
-          })}
+          })
+        )}
       </>
     ) : null;
   return (
@@ -87,13 +93,21 @@ export function Network({ submit = false }) {
         list(a);
         return a.length ? "Select a run to race its ghost" : "No runs yet";
       })}
+      {button("Daily Rift rankings", async () => {
+        const seed = daily(),
+          course = (seed % 25) + 1;
+        const a = await api("/leaderboards?level=" + course + "&seed=" + seed);
+        setLevel(course);
+        list(a);
+        return a.length ? "Daily • select a ghost" : "No daily runs yet";
+      })}
       {rows.map((r) => (
         <div key={r.id}>
           {button(
             r.username + " • " + r.time_ms / 1000 + "s • " + r.score + " pts",
             async () => {
               const data = await api("/replays/" + r.id);
-              challenge(data.level, data.time_ms, data.samples);
+              challenge(data.level, data.time_ms, data.samples, data.seed);
               return "";
             },
           )}
