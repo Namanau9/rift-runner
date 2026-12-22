@@ -26,6 +26,7 @@ try {
     await snap(mobile ? "mobile-menu" : "menu");
     await p.getByText("Enter Simulation").first().click();
     await p.waitForSelector("#time");
+    await p.waitForTimeout(1050);
     await snap(mobile ? "mobile" : "play");
     if (!mobile) {
       await p.keyboard.press("Escape");
