@@ -84,3 +84,91 @@ def test_end_to_end():
         assert status == 429
     command.downgrade(config, "base")
     engine.dispose()
+
+
+def test_editor():
+    from sqlalchemy.orm import Session
+
+    from app.database import LevelRating, User
+    from app.main import issue
+
+    config = Config("alembic.ini")
+    command.upgrade(config, "head")
+
+    def headers(name):
+        with Session(engine) as db:
+            user = User(username=name, password_hash="unused")
+            db.add(user)
+            db.flush()
+            token = issue(db, user)["token"]
+            return {"Authorization": "Bearer " + token}
+
+    with TestClient(app, base_url="http://testserver/api/v1/") as c:
+        owner = headers("builder")
+        first = headers("first")
+        second = headers("second")
+        route = {"name": "  Violet Rail  ", "plan": "PL.RBU"}
+        assert c.post("levels", json=route).status_code == 403
+        old = c.post(
+            "levels",
+            json={"name": "Classic", "platforms": [[0, 0, 0], [4, 0, 3]]},
+            headers=owner,
+        )
+        assert old.status_code == 200
+        level_id = c.post("levels", json=route, headers=owner).json()["id"]
+        path = f"levels/{level_id}"
+        rate = path + "/rating"
+        assert len(c.get("levels").json()) == 2
+        assert c.get("levels?offset=1&limit=1").json()[0]["name"] == "Classic"
+        [row] = c.get("levels?editor=true").json()
+        assert row["plan"] == route["plan"] and row["name"] == "Violet Rail"
+        assert row["username"] == "builder" and not row["mine"]
+        assert row["rating"] is None and row["votes"] == 0
+        assert row["platforms"][-1] == [0, 1.2, -132]
+        assert c.get("levels", headers=owner).json()[0]["mine"]
+        assert c.put(rate, json={"rating": 4}).status_code == 403
+        assert c.put(rate, json={"rating": 4}, headers=owner).status_code == 403
+        for bad in (False, 1.2, 0, 6):
+            assert c.put(rate, json={"rating": bad}, headers=first).status_code == 422
+        for who, vote in [(first, 1), (first, 5), (second, 4)]:
+            assert c.put(rate, json={"rating": vote}, headers=who).json() == {
+                "ok": True
+            }
+        for who, vote in [(first, 5), (second, 4), (owner, None), ({}, None)]:
+            [row] = c.get("levels?editor=true", headers=who).json()
+            assert (
+                row["votes"] == 2 and row["rating"] == 4.5 and row["my_rating"] == vote
+            )
+        assert c.delete(path).status_code == 403
+        assert c.delete(path, headers=first).status_code == 403
+        assert c.delete(path, headers=owner).json() == {"ok": True}
+        assert c.delete(path, headers=owner).status_code == 404
+        assert c.put(rate, json={"rating": 5}, headers=first).status_code == 404
+        assert not c.get("levels?editor=true").json()
+        with Session(engine) as db:
+            assert db.query(LevelRating).count() == 0
+        for _ in range(3):
+            status = c.post("levels", json=route, headers=owner).status_code
+        assert status == 429
+    command.downgrade(config, "base")
+    engine.dispose()
+
+
+def test_editor_validation():
+    import pytest
+    from pydantic import ValidationError
+
+    from app.editor import Map
+
+    for params in (
+        {"name": "  "},
+        {"name": "one\ntwo"},
+        {"plan": "?"},
+        {"plan": "a"},
+        {"plan": "." * 11},
+        {"plan": None},
+        {"platforms": [[0, 0, 0], [0, 1, 2]]},
+        {"user_id": 1},
+    ):
+        with pytest.raises(ValidationError):
+            Map(**{"name": "Rail", "plan": "LR", **params})

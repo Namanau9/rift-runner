@@ -17,8 +17,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .competition import Point, Result, generate, today
-from .database import Level, Login, Run, User, database
+from .competition import Result, generate, today
+from .database import Level, LevelRating, Login, Run, User, database
+from .editor import Map, Vote, browse
 
 app = FastAPI(title="Rift Runner")
 api = APIRouter(prefix="/api/v1")
@@ -28,7 +29,7 @@ app.add_middleware(
         "ORIGINS",
         "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173",
     ).split(","),
-    allow_methods=["GET", "POST", "PUT"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -64,6 +65,9 @@ DB = Annotated[Session, Depends(database)]
 @app.middleware("http")
 async def record(request: Request, call_next):
     response = await call_next(request)
+    # Anonymous and authenticated level lists share a URL but contain different fields.
+    response.headers["Cache-Control"] = "private, no-store"
+
     logging.getLogger("uvicorn.error").info(
         json.dumps(
             {
@@ -254,11 +258,6 @@ def daily():
     return {"seed": seed, "level": seed % 25 + 1, "version": 1, "plan": generate(seed)}
 
 
-class Map(BaseModel):
-    name: str = Field(min_length=1, max_length=48)
-    platforms: list[Point] = Field(min_length=2, max_length=150)
-
-
 @api.post("/levels", dependencies=[Depends(RateLimit(5))])
 def publish(request: Request, body: Map, auth: Auth, db: DB):
     level = Level(user_id=auth.user_id, **body.model_dump())
@@ -267,11 +266,46 @@ def publish(request: Request, body: Map, auth: Auth, db: DB):
     return {"id": level.id}
 
 
-@api.get("/levels")
-def levels(db: DB, offset: int = Query(0, ge=0)):
-    return db.scalars(
-        select(Level).order_by(Level.id.desc()).offset(offset).limit(20)
-    ).all()
+@api.get("/levels", dependencies=[Depends(RateLimit(90))])
+def levels(
+    db: DB,
+    auth: Annotated[
+        HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
+    ],
+    editor: bool = False,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=50),
+):
+    viewer = current(db, auth).user_id if auth else None
+    return browse(db, viewer, editor, offset, limit)
+
+
+@api.put("/levels/{level_id}/rating", dependencies=[Depends(RateLimit(30))])
+def rate(level_id: int, body: Vote, auth: Auth, db: DB):
+    level = db.get(Level, level_id, with_for_update=True)
+    if not level:
+        raise HTTPException(404, "Level unavailable")
+    if level.user_id == auth.user_id:
+        raise HTTPException(403, "Authors cannot rate their own levels")
+    db.merge(LevelRating(level_id=level.id, user_id=auth.user_id, rating=body.rating))
+    try:
+        db.commit()
+    except IntegrityError:
+        raise HTTPException(409, "Rating changed concurrently") from None
+    return {"ok": True}
+
+
+@api.delete("/levels/{level_id}", dependencies=[Depends(RateLimit(10))])
+def remove_level(level_id: int, auth: Auth, db: DB):
+    changed = db.execute(
+        delete(Level).where(Level.id == level_id, Level.user_id == auth.user_id)
+    )
+    if not changed.rowcount:
+        if db.get(Level, level_id):
+            raise HTTPException(403, "Only the author can remove this level")
+        raise HTTPException(404, "Level unavailable")
+    db.commit()
+    return {"ok": True}
 
 
 app.include_router(api)

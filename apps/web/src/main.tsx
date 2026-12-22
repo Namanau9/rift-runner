@@ -21,6 +21,7 @@ import { save, ui, show, tone, persist, audio } from "./state";
 import { names, worlds, daily } from "./routes";
 import { keys, rotate } from "./input";
 import { backup, merge, milestones } from "./progress";
+import { Editor } from "./editor";
 import { Network } from "./network";
 const number = (i: number) => String(i + 1).padStart(2, "0");
 function Touch() {
@@ -248,38 +249,7 @@ function App() {
               </p>
             </>
           )}
-          {page === "Level Editor" && (
-            <>
-              <p>
-                Add up to ten rooftops. Each has a gate. Your layout saves
-                locally.
-              </p>
-              <strong>{save.custom}</strong>
-              <div className="tiles">
-                {[
-                  ". Straight",
-                  "L Left",
-                  "R Right",
-                  "A Anchor",
-                  "S Slide",
-                  "B Fracture",
-                  "U Up",
-                  "D Down",
-                  "P Pad",
-                ].map((s) =>
-                  nav(s, () => {
-                    save.custom = (save.custom + s[0]).slice(0, 10);
-                    refresh();
-                  }),
-                )}
-              </div>
-              {nav("Undo", () => {
-                save.custom = save.custom.slice(0, -1);
-                refresh();
-              })}
-              {save.custom && nav("Play course", () => start(0, "Custom"))}
-            </>
-          )}
+          {page === "Level Editor" && <Editor />}
           {page === "Paused" && (
             <>
               {nav("Resume", resume)}

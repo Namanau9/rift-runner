@@ -34,6 +34,18 @@ try {
       await p.getByText("Saved", { exact: true }).waitFor();
       await p.getByText("Merge records").click();
       await p.getByText("Merged", { exact: true }).waitFor();
+      await p.getByText("Main menu").click();
+      await p.getByText("Game Modes").click();
+      await p.getByText("Level Editor").click();
+      await p.getByPlaceholder("Course name").fill("Test course");
+      await p.getByText("Save named copy").click();
+      await p.getByText("Publish to community").click();
+      await p
+        .getByText("Published", { exact: true })
+        .waitFor({ timeout: 4000 });
+      await p.getByText("Unpublish", { exact: true }).click();
+      await p.getByText("Confirm removal").click();
+      await p.getByText("No more courses").waitFor({ timeout: 4000 });
       await p.getByText("Main menu", { exact: false }).click();
     }
     await p.getByText("Enter Simulation").first().click();

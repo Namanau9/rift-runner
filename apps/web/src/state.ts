@@ -21,6 +21,7 @@ export const save = {
   ability: "Phase Dash",
   tint: "#00f5ff",
   custom: "L.BRAS.",
+  courses: [] as { name: string; plan: string }[],
   bind: {} as Record<string, string>,
 };
 export const ui = create(() => ({

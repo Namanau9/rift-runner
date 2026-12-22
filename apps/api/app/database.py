@@ -1,10 +1,25 @@
 import os
 
-from sqlalchemy import JSON, Boolean, ForeignKey, String, create_engine
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    String,
+    create_engine,
+    event,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 url = os.getenv("DATABASE_URL", "sqlite:///rift.db")
 engine = create_engine(url, pool_pre_ping=True)
+
+
+if engine.dialect.name == "sqlite":
+
+    @event.listens_for(engine, "connect")
+    def enable_foreign_keys(connection, _):
+        connection.execute("PRAGMA foreign_keys=ON")
 
 
 def database():
@@ -52,3 +67,16 @@ class Level(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     name: Mapped[str]
     platforms: Mapped[list] = mapped_column(JSON)
+    plan: Mapped[str | None] = mapped_column(String(10))
+
+
+class LevelRating(Base):
+    __tablename__ = "level_ratings"
+    __table_args__ = (CheckConstraint("rating BETWEEN 1 AND 5", name="rating_range"),)
+    level_id: Mapped[int] = mapped_column(
+        ForeignKey("levels.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    rating: Mapped[int]

@@ -1,4 +1,19 @@
 @import "tailwindcss";
+.track {
+  display: flex;
+  margin: 26px 0;
+  gap: 3px;
+}
+.track button {
+  height: 45px;
+  text-align: center;
+  max-width: 36px;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 :root {
   --o: #ff5918;
   font:

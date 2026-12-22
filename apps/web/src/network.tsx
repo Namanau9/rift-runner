@@ -5,7 +5,8 @@ import { samples, challenge, runEvents, dailySeed } from "./game";
 import { names, daily } from "./routes";
 let token = "",
   revision = 0;
-async function api(
+export const authenticated = () => !!token;
+export async function api(
   path: string,
   data?: unknown,
   method = data ? "POST" : "GET",

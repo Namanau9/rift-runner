@@ -702,7 +702,14 @@ function frame(now: number) {
     const seek = document.querySelector<HTMLInputElement>("#seek");
     if (seek) seek.value = String(replay.time / track.duration);
   }
-  animate(save.reduced ? 0 : clock, fracture, cam.position.z);
+  animate(
+    save.reduced ? 0 : clock,
+    fracture,
+    cam.position.z,
+    menu || save.reduced || mode === "Practice"
+      ? 0
+      : Math.max(0, ((page() === "Replay" ? replay.time : t) - 45) / 15),
+  );
   roofs.forEach(
     (r, i) =>
       (r.visible =
