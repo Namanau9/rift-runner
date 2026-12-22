@@ -69,7 +69,7 @@ export function route(plan: string) {
     x = c === "L" ? -4 : c === "R" ? 4 : 0;
     y += c === "U" ? 1.2 : c === "D" ? -1.2 : 0;
     box(x, y - 2, z, 12, 4, 18, c === "B" ? 2 : 0);
-    if (c === "S") box(x, y + 2, z + 3, 8, 1.5, 1, 3);
+    if (c === "S") box(x, y + 2, z + 1, 8, 1.5, 1, 3);
     if (c === "L" || c === "R")
       box(x + Math.sign(x) * 6, y + 2, z + 9, 0.6, 7, 20, 3);
     if (c === "A" || c === "B") box(9, y - 2, z, 4, 4, 20, 1);
