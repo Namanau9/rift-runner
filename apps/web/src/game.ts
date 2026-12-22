@@ -5,6 +5,7 @@ import { stage, V } from "./stage";
 import { keys, look, lock, pad, input } from "./input";
 import { save, ui, page, show, persist, tone, audio, restore } from "./state";
 import { plans, generate, daily } from "./routes";
+import { abilities } from "./abilities";
 import { beat } from "./sound";
 import { Track } from "./replay";
 import { get, set } from "idb-keyval";
@@ -25,7 +26,7 @@ let dangerText = "",
   gate = 0,
   clock = 0,
   slow = 4,
-  ability = 0,
+  threatTime = 0,
   score = 0,
   combo = 0,
   lastGate = 0,
@@ -149,7 +150,7 @@ function reset() {
   splitTimes = [];
   p.reset();
   keys.clear();
-  look.yaw = look.pitch = gate = t = combo = lastGate = ability = acc = 0;
+  look.yaw = look.pitch = gate = t = combo = lastGate = threatTime = acc = 0;
   slow = 4;
   score = sector * 5000;
   track = new Track();
@@ -192,6 +193,12 @@ export function restart() {
   tone(220, 0.4, 0.15, "triangle", 40);
   if (page() !== "Play") resume();
 }
+export const upgrade = () => Math.min(3, Math.floor(save.memories.length / 5));
+function skill() {
+  return mode === "Daily Rift"
+    ? "Phase Dash"
+    : (abilities.find((a) => a.name === save.ability)?.name ?? "Phase Dash");
+}
 export function action(k: string) {
   if (page() !== "Play") return;
   if (k === "Escape") pause();
@@ -215,11 +222,34 @@ export function action(k: string) {
         );
     } else say("Shift blocked");
   }
-  if (k === "KeyE" && ability <= 0) {
-    ability = 6;
-    if (save.ability === "Lift") p.vel.y = 12;
-    else if (save.ability === "Surge") p.vel.z -= 20;
-    else slow = Math.min(6, slow + 2);
+  if (k === "KeyE") {
+    const name = skill(),
+      spec = abilities.find((a) => a.name === name)!;
+    const reason = p.ability.use(
+      name,
+      look.yaw,
+      look.pitch,
+      level.gates[gate].z,
+      level.ghosts,
+      mode === "Daily Rift" ? 0 : upgrade(),
+    );
+    if (reason) {
+      say(reason);
+      return;
+    }
+    track.event(t, "ability", gate, p.pos.toArray());
+    moves.add(name);
+    say(p.ability.label || name);
+    if (!save.reduced)
+      document
+        .querySelector(".hud")
+        ?.animate(
+          [
+            { boxShadow: "inset 0 0 90px " + spec.color },
+            { boxShadow: "none" },
+          ],
+          400,
+        );
     tone(200, 0.25, 0.1, "square", 800);
   }
 }
@@ -287,7 +317,7 @@ function fail() {
 function step(dt: number) {
   const before = t;
   t += dt;
-  ability -= dt;
+  threatTime += dt * p.ability.threatScale;
   if (t >= 60 && mode !== "Practice") {
     fail();
     return;
@@ -352,7 +382,7 @@ function step(dt: number) {
     idx,
     mode,
     sector,
-    t,
+    threatTime,
     level.gates,
     gate,
     p,
@@ -363,6 +393,7 @@ function step(dt: number) {
     return;
   }
   dangerText = danger.text;
+  if (danger.blocked) return;
   if (
     Math.abs(pos.z - z) < 1.6 &&
     Math.abs(pos.x - x) < 3.5 &&
@@ -515,7 +546,13 @@ function frame(now: number) {
           "   /   " +
           (p.cooldown > 0 ? p.cooldown.toFixed(1) : "DASH READY") +
           "   /   E " +
-          (ability > 0 ? ability.toFixed(1) : save.ability) +
+          (p.ability.label ||
+            (p.ability.cooldown > 0
+              ? p.ability.cooldown.toFixed(1)
+              : skill())) +
+          " " +
+          Math.floor(p.ability.energy) +
+          "%" +
           "   /   SLOW " +
           Math.max(0, slow).toFixed(1),
       );
@@ -632,6 +669,7 @@ function frame(now: number) {
     if (o.visible && tr) {
       const a = tr.sample(time);
       o.position.set(a[1], a[2], a[3]);
+      if (!movie) o.position.add(p.ability.echoOffset(i));
       o.rotation.y = a[4];
       o.children
         .slice(2)
@@ -642,6 +680,11 @@ function frame(now: number) {
         );
     }
   });
+  const { platform, anchor: mark } = p.ability;
+  level.airStep.visible = !!platform && !menu;
+  if (platform) level.airStep.position.copy(platform).y -= 0.05;
+  level.marker.visible = !!mark && !menu;
+  if (mark) level.marker.position.copy(mark).y += 0.06;
   cam.updateProjectionMatrix();
   renderer.render(scene, cam);
 }

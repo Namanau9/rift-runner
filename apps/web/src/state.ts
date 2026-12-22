@@ -16,7 +16,7 @@ export const save = {
   sensitivity: 1,
   quality: "Auto",
   reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
-  ability: "Lift",
+  ability: "Phase Dash",
   tint: "#00f5ff",
   custom: "L.BRAS.",
   bind: {} as Record<string, string>,

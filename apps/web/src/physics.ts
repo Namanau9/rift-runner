@@ -1,5 +1,6 @@
 import R from "@dimforge/rapier3d-compat";
 import { Vector3 as V } from "three";
+import { Abilities } from "./abilities";
 
 export type Box = {
   x: number;
@@ -61,6 +62,8 @@ export class Player {
   private heldHook = false;
   private normal = new V();
   private height = 1.8;
+  readonly ability = new Abilities(this);
+  private stepCollider?: R.Collider;
   constructor(boxes: Box[]) {
     for (const b of boxes) {
       const c = this.world.createCollider(
@@ -85,6 +88,7 @@ export class Player {
     });
   }
   reset() {
+    this.ability.reset();
     this.pos.set(0, 0.03, 0);
     this.vel.set(0, 0, 0);
     this.grapple = this.lastWall = null;
@@ -115,9 +119,9 @@ export class Player {
   private valid = (c: R.Collider) =>
     c.handle !== this.capsule.handle &&
     active(this.geometry.get(c.handle)!.kind, this.fracture);
-  private clear(height: number, offset = 0) {
+  private clear(height: number, offset = 0, pos = this.pos) {
     return !this.world.intersectionWithShape(
-      { x: this.pos.x, y: this.pos.y + height / 2 + offset, z: this.pos.z },
+      { x: pos.x, y: pos.y + height / 2 + offset, z: pos.z },
       rotation,
       shape(height),
       undefined,
@@ -126,6 +130,69 @@ export class Player {
       undefined,
       this.valid,
     );
+  }
+  // Ability destinations use the same collision layer and shape as movement.
+  surfaces() {
+    return Array.from(this.geometry.values()).filter((b) =>
+      active(b.kind, this.fracture),
+    );
+  }
+  safe(pos: V) {
+    return Number.isFinite(pos.lengthSq()) && this.clear(1.8, 0, pos);
+  }
+  unobstructed(dest: V, phase = false) {
+    const center = this.pos.clone().addScaledVector(up, this.height / 2);
+    const delta = dest.clone().sub(this.pos);
+    return !this.world.castShape(
+      center,
+      rotation,
+      delta,
+      shape(this.height),
+      0,
+      1,
+      true,
+      undefined,
+      undefined,
+      this.capsule,
+      undefined,
+      (c) => {
+        if (!this.valid(c)) return false;
+        const b = this.geometry.get(c.handle)!;
+        return !(phase && b.kind === 3 && b.d <= 1.5 && b.w > 2);
+      },
+    );
+  }
+  relocate(dest: V) {
+    this.pos.copy(dest);
+    this.wall = this.dash = this.grace = this.buffer = 0;
+    this.grounded = false;
+    this.grapple = null;
+    this.vel.set(0, 0, 0);
+    this.sync();
+  }
+  airStep(at: V | null) {
+    if (this.stepCollider) {
+      this.geometry.delete(this.stepCollider.handle);
+      this.world.removeCollider(this.stepCollider, false);
+      this.stepCollider = undefined;
+    } else if (!at) return;
+    if (at) {
+      const b = {
+        x: at.x,
+        y: at.y - 0.1,
+        z: at.z,
+        w: 3,
+        h: 0.2,
+        d: 3,
+        kind: 0,
+      };
+      const c = this.world.createCollider(
+        R.ColliderDesc.cuboid(1.5, 0.1, 1.5).setTranslation(b.x, b.y, b.z),
+      );
+      this.geometry.set(c.handle, b);
+      this.stepCollider = c;
+    }
+    this.world.step();
   }
   shift() {
     if (this.shiftTime > 0) return false;
@@ -145,6 +212,8 @@ export class Player {
     pitch: number,
     anchor: V | null,
   ) {
+    this.ability.tick(dt);
+    const boost = this.ability.boost;
     const has = (key: string) => keys.has(key);
     const jump = has("Space"),
       slide = has("KeyC") || has("ControlLeft") || has("ControlRight"),
@@ -168,13 +237,13 @@ export class Player {
       this.slideTime = motion.slide;
       v.multiplyScalar(1.15);
     }
-    this.heldSlide = slide;
+    this.heldSlide = slide && (this.heldSlide || this.slideTime > 0);
     if (!slide) this.slideTime = 0;
-    if (this.slideTime > 0 && !this.sliding) {
+    if (slide && this.grounded && !this.sliding) {
       this.sliding = true;
       this.height = 0.95;
       this.capsule.setShape(shape(this.height));
-    } else if (this.sliding && this.slideTime <= 0 && this.clear(1.8)) {
+    } else if (this.sliding && !slide && this.clear(1.8)) {
       this.sliding = false;
       this.height = 1.8;
       this.capsule.setShape(shape(this.height));
@@ -199,19 +268,17 @@ export class Player {
       this.sprintTime = 0;
     }
     if (this.dash <= 0) {
-      const desired = has("AltLeft")
-        ? motion.walk
-        : sprint
-          ? motion.sprint
-          : motion.run;
-      if (this.grounded && !this.sliding) {
+      const desired =
+        boost *
+        (has("AltLeft") ? motion.walk : sprint ? motion.sprint : motion.run);
+      if (this.grounded && this.slideTime <= 0) {
         const target = Math.max(desired, speed - 24 * dt);
         const delta = dir.clone().multiplyScalar(target).sub(v);
         delta.y = 0;
-        v.add(delta.clampLength(0, dt * 72));
+        v.add(delta.clampLength(0, dt * 72 * boost));
       } else {
         const gain = Math.min(
-          dt * (this.sliding ? 10 : 25),
+          dt * (this.sliding ? 10 : 25) * boost,
           Math.max(0, desired - dir.x * v.x - dir.z * v.z),
         );
         v.addScaledVector(dir, gain);
@@ -219,14 +286,18 @@ export class Player {
     }
     if (this.buffer > 0 && (this.grace > 0 || this.wall)) {
       if (this.wall) v.addScaledVector(this.normal, 10);
-      if (this.sliding) v.multiplyScalar(1.1);
+      if (this.slideTime > 0) v.multiplyScalar(1.1);
       this.grace = this.buffer = this.wall = this.slideTime = this.dash = 0;
       this.grounded = false;
       v.y = Math.sqrt(2 * motion.jump * motion.gravity);
     }
     if (!jump && this.heldJump && v.y > 4 && !this.grapple) v.y *= 0.6;
     this.heldJump = jump;
-    v.y -= motion.gravity * dt * (this.wall ? 0.12 : this.dash > 0 ? 0 : 1);
+    v.y -=
+      motion.gravity *
+      dt *
+      (this.ability.inverted ? -1 : this.wall ? 0.12 : this.dash > 0 ? 0 : 1);
+    if (this.ability.inverted) v.y = Math.min(v.y, 9);
     if (this.wall) v.y = Math.max(v.y, -1.4);
     const hook = has("Mouse0");
     const chest = this.pos.clone().addScaledVector(up, this.height * 0.8);
@@ -253,7 +324,8 @@ export class Player {
         );
       if (distance < 1.6) this.grapple = null;
     }
-    const cap = this.grapple || this.dash > 0 ? motion.boost : motion.cap;
+    const cap =
+      this.grapple || this.dash > 0 ? motion.boost : motion.cap * boost;
     const scale = Math.min(1, cap / (Math.hypot(v.x, v.z) || 1));
     v.x *= scale;
     v.z *= scale;

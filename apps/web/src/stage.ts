@@ -34,6 +34,15 @@ export function stage(plan: string, world: number, seed: number) {
       z,
     );
   }
+  const airStep = mesh(new T.BoxGeometry(3, 0.1, 3), "#7ba6ff", 0, 0, 0, 0.7);
+  const marker = mesh(
+    new T.TorusGeometry(0.85, 0.08, 6, 32),
+    "#ff679f",
+    0,
+    0,
+    0,
+  );
+  marker.rotation.x = Math.PI / 2;
   const rings = gates.map(({ x, y, z, c }, i) => {
     const color =
       c === "B" ? "#00f5ff" : i === gates.length - 1 ? "#bcff42" : "#ff6418";
@@ -131,6 +140,8 @@ export function stage(plan: string, world: number, seed: number) {
     rings,
     hooks,
     plates,
+    airStep,
+    marker,
     memory,
     cable,
     threat,

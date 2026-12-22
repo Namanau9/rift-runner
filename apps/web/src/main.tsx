@@ -1,3 +1,5 @@
+import { abilities } from "./abilities";
+import { upgrade } from "./game";
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
 import "@fontsource/barlow-condensed/latin-800.css";
@@ -307,13 +309,42 @@ function App() {
           )}
           {page === "Loadout" && (
             <>
-              <p>E • Equip a six-second cooldown ability</p>
-              {["Lift", "Surge", "Recharge"].map((s) =>
-                nav((save.ability === s ? "✓ " : "") + s, () => {
-                  save.ability = s;
-                  refresh();
-                }),
-              )}
+              <p>
+                E • Equip one ability. Every five memories reduce cooldowns by
+                10% up to 30%. Current bonus {upgrade() * 10}%.
+              </p>
+              {abilities.map((a, i) => {
+                const need = Math.max(0, i - 2),
+                  unlocked =
+                    Object.keys(save.best).filter((k) => /^\d+$/.test(k))
+                      .length >= need;
+                return (
+                  <button
+                    key={a.name}
+                    disabled={!unlocked}
+                    onClick={() => {
+                      save.ability = a.name;
+                      refresh();
+                    }}
+                  >
+                    <span style={{ color: unlocked ? a.color : "#aaa" }}>
+                      {save.ability === a.name ? "✓ " : ""}
+                      {a.name}
+                    </span>
+                    <small style={{ display: "block" }}>
+                      {unlocked
+                        ? a.cost +
+                          " energy • " +
+                          (a.cooldown * (1 - upgrade() * 0.1)).toFixed(1) +
+                          " s"
+                        : "Clear " + need + " courses"}
+                    </small>
+                    <span style={{ textTransform: "none", letterSpacing: 0 }}>
+                      {a.description}
+                    </span>
+                  </button>
+                );
+              })}
               <p>Grapple and echo color</p>
               <input
                 type="color"
