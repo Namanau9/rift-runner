@@ -1,5 +1,6 @@
 import {useState} from 'react'
 import {save,ui,persist} from './state'
+import {samples,challenge} from './game'
 import {names} from './routes'
 let token='',revision=0
 async function api(path:string,data?:unknown,method=data?'POST':'GET'){
@@ -8,11 +9,15 @@ async function api(path:string,data?:unknown,method=data?'POST':'GET'){
  return r.json()
 }
 export function Network({submit=false}){
+ const [rows,list]=useState<{id:number,username:string,time_ms:number,score:number}[]>([])
  const {index,time,score}=ui(),[level,setLevel]=useState(index+1),[msg,status]=useState(''),[user,setUser]=useState(''),[pw,password]=useState('')
  const button=(label:string,fn:()=>Promise<string>)=><button key={label} onClick={()=>{status('Connecting…');fn().then(status).catch(e=>status(String(e)))}}>{label}</button>
- if(submit)return token?<>{msg||button('Submit unverified run',async()=>{await api('/runs',{level:index+1,time_ms:Math.round(time*1000),score});return 'Submitted'})}</>:null
- return <><select value={level} onChange={e=>{setLevel(+e.target.value);status('')}}>{names.map((s,i)=><option key={s} value={i+1}>{s}</option>)}</select>
- {button('View unverified times',async()=>{const a=await api('/leaderboards?level='+level);return a.map((r:{username:string,time_ms:number})=>r.username+' '+r.time_ms/1000+'s').join(' • ')||'No runs yet'})}
+ if(submit)return token?<>{msg||button('Share unverified run and replay',async()=>{await api('/runs',{level:index+1,time_ms:Math.round(time*1000),score,replay:samples()});return 'Submitted'})}</>:null
+ return <><select value={level} onChange={e=>{setLevel(+e.target.value);status('');list([])}}>{names.map((s,i)=><option key={s} value={i+1}>{s}</option>)}</select>
+ {button('View unverified times',async()=>{const a=await api('/leaderboards?level='+level);list(a);return a.length?'Select a run to race its ghost':'No runs yet'})}
+ {rows.map(r=><div key={r.id}>{button(r.username+' • '+r.time_ms/1000+'s • '+r.score+' pts',async()=>{
+ const data=await api('/replays/'+r.id);challenge(data.level,data.time_ms,data.samples);return ''
+ })}</div>)}
  <p>{msg}</p>
  {!token?<><input placeholder="Username" value={user} onChange={e=>setUser(e.target.value)}/><input type="password" placeholder="Password" value={pw} onChange={e=>password(e.target.value)}/>
  {['login','register'].map(k=>button(k,async()=>{token=(await api('/auth/'+k,{username:user,password:pw})).token;revision=0;password('');return 'Signed in'}))}</>:<>

@@ -36,7 +36,7 @@ export function start(index=0,m='Campaign',next=false){
  idx=index;mode=m;world=Math.floor(idx/5);sector=next?sector+1:0
  build(mode==='Daily Rift'?generate(daily()):mode==='Infinite Run'?generate(853+sector):mode==='Custom'?save.custom:plans[idx])
  echoes=[];loop=1;ui.setState({mode,index:idx});reset();resume()
- if(mode==='Ghost Race')get('best'+idx).then(a=>{if(a&&mode===m&&index===idx)echoes=[Object.assign(new Track(),a)]})
+ if(mode==='Ghost Race')get('best'+idx).then(a=>{if(a&&mode===m&&index===idx)echoes=[Object.assign(new Track(),a)]}).catch(()=>say('Ghost unavailable'))
 }
 function reset(){
  p.reset();keys.clear();look.yaw=look.pitch=gate=t=combo=lastGate=ability=acc=0
@@ -76,6 +76,18 @@ function finish(){
  persist();tone(540,.65,.25,'triangle',1620)
  ui.setState({page:'Results',time:t,score:score+Math.max(0,Math.round((60-t)*100))})
  document.exitPointerLock?.()
+}
+export function samples(){
+ const n=Math.max(2,Math.ceil(t*15))
+ return Array.from({length:n+1},(_,i)=>Array.from(track.sample(t*i/n).slice(1,4)))
+}
+export function challenge(levelId:number,ms:number,points:number[][]){
+ const ghost=new Track()
+ ghost.data=new Float32Array(points.length*12)
+ points.forEach((point,i)=>ghost.data.set([ms*i/(points.length-1)/1000,...point],12*i))
+ ghost.count=points.length
+ start(levelId-1,'Challenge')
+ echoes=[ghost]
 }
 export function watch(){replay.time=0;show('Replay')}
 function fail(){

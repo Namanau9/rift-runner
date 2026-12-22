@@ -20,7 +20,7 @@ function Touch(){
 function App(){
  const {page,mode,index,time,score,notice}=ui()
  const [,update]=useState(0),refresh=()=>{persist();update(n=>n+1)}
- const [choice,choose]=useState(0),[back,setBack]=useState('Menu')
+ const [choice,choose]=useState(save.level),[back,setBack]=useState('Menu')
  const settings=(from:string)=>{setBack(from);show('Settings')}
  const nav=(s:string,fn=()=>show(s))=><button key={s} onClick={fn}>{s}</button>
  if(page==='Boot')return <aside>Loading physics and skyline…</aside>
@@ -70,3 +70,4 @@ function App(){
 function Guide(){return <p>WASD move • Mouse look • Space jump or wall jump • Hold Shift sprint, tap to dash • C slide • Hold left click to grapple overhead diamonds • Right click slow time • Q shift • E ability • R restart with echo • Esc pause. Cross every ring in order.</p>}
 createRoot(document.getElementById('root')!).render(<App/>)
 init().catch(e=>{console.error(e);ui.setState({page:'Error',notice:String(e)})})
+if(import.meta.env.PROD&&'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>ui.setState({notice:'Offline cache unavailable'}))
