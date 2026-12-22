@@ -1,1 +1,1 @@
-{"compilerOptions":{"strict":true,"noEmit":true,"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","jsx":"react-jsx","skipLibCheck":true,"types":["vite/client"]},"include":["src"]}
+{"compilerOptions":{"strict":true,"noEmit":true,"target":"ES2023","module":"ESNext","moduleResolution":"Bundler","jsx":"react-jsx","skipLibCheck":true,"types":["vite/client"]},"include":["src"]}

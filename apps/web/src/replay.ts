@@ -1,6 +1,14 @@
 import type { Player } from "./physics";
 export class Track {
-  version = 1;
+  version = 2;
+  events: { time: number; kind: string; gate: number; point?: number[] }[] = [];
+  event(time: number, kind: string, gate: number, point?: number[]) {
+    this.events.push({ time, kind, gate, point });
+  }
+  last(time: number, kind: string) {
+    return this.events.findLast((e) => e.time <= time && e.kind === kind);
+  }
+
   data = new Float32Array(12 * 1801);
   count = 0;
   add(time: number, p: Player, yaw: number, pitch: number, gate: number) {
@@ -27,6 +35,7 @@ export class Track {
     return this.data[(this.count - 1) * 12] || 0;
   }
   sample(time: number) {
+    time = Math.max(this.data[0], Math.min(time, this.duration));
     let l = 0,
       h = this.count - 1;
     while (l < h) {

@@ -39,7 +39,13 @@ let dangerText = "",
   track = new Track(),
   echoes: Track[] = [],
   sector = 0;
-export const replay = { time: 0, speed: 1, chase: true };
+export const replay = {
+  time: 0,
+  speed: 1,
+  chase: true,
+  free: false,
+  paused: false,
+};
 const hud = (id: string, s: string) => {
   const e = document.getElementById(id);
   if (e)
@@ -192,6 +198,7 @@ export function action(k: string) {
   if (k === "KeyR") restart();
   if (k === "KeyQ") {
     if (p.shift()) {
+      track.event(t, "shift", gate);
       if (!p.grounded) moves.add("Air shift");
       say(p.fracture ? "Fracture reality" : "Base reality");
       tone(
@@ -262,6 +269,9 @@ export function challenge(levelId: number, ms: number, points: number[][]) {
 }
 export function watch() {
   replay.time = 0;
+  replay.paused = false;
+  replay.free = false;
+  keys.clear();
   show("Replay");
 }
 function fail() {
@@ -289,6 +299,7 @@ function step(dt: number) {
     dash = p.cooldown;
   p.step(dt * (slowmo ? 0.4 : 1), keys, look.yaw, look.pitch, anchor);
   if (grounded !== p.grounded) tone(p.grounded ? 98 : 170, 0.13);
+  if (hook !== p.grapple) track.event(t, "hook", gate, p.grapple?.toArray());
   if (!hook !== !p.grapple)
     tone(p.grapple ? 900 : 440, 0.14, 0.1, "triangle", 130);
   if (p.sliding) moves.add("Slide");
@@ -322,10 +333,13 @@ function step(dt: number) {
     [pos, ...level.ghosts.filter((g) => g.visible).map((g) => g.position)].some(
       (a) => a.distanceTo(plate.position) < 1.9,
     )
-  )
+  ) {
+    if (plate.material.color.getHex() !== 0x00ff88) track.event(t, "pad", gate);
     plate.material.color.set("#00ff88");
+  }
   if (level.memory.visible && pos.distanceTo(level.memory.position) < 2) {
     level.memory.visible = false;
+    track.event(t, "memory", gate);
     score += 750;
     say("Memory recovered  //  The city remembers.");
     tone(1000);
@@ -363,6 +377,7 @@ function step(dt: number) {
       say("Activate violet pad to the left");
       return;
     }
+    track.event(t, "gate", gate);
     splitTimes.push(+t.toFixed(2));
     const previous = save.splits[idx]?.[gate];
     split =
@@ -539,7 +554,7 @@ function frame(now: number) {
     }
   } else if (page() === "Rewind" || page() === "Replay") {
     const rev = page() === "Rewind";
-    replay.time += dt * (rev ? -5 : replay.speed);
+    replay.time += dt * (rev ? -5 : replay.paused ? 0 : replay.speed);
     if (rev && replay.time <= Math.max(0, t - 0.65 * 5)) {
       restart();
       return;
@@ -547,13 +562,31 @@ function frame(now: number) {
     if (replay.time > track.duration) replay.time = 0;
     const a = track.sample(replay.time);
     fracture = !!a[6];
-    cam.position.set(a[1], a[2] + 1.6, a[3]);
-    cam.rotation.set(a[5], a[4], 0, "YXZ");
-    if (!rev && replay.chase) {
-      cam.position.y += 2;
-      cam.translateZ(5);
-      cam.rotation.x -= 0.25;
+    if (!rev && replay.free) {
+      cam.rotation.set(look.pitch, look.yaw, 0, "YXZ");
+      const speed = dt * (keys.has("ShiftLeft") ? 35 : 10);
+      cam.translateX(speed * (+keys.has("KeyD") - +keys.has("KeyA")));
+      cam.translateZ(speed * (+keys.has("KeyS") - +keys.has("KeyW")));
+      cam.position.y += speed * (+keys.has("Space") - +keys.has("KeyC"));
+    } else {
+      cam.position.set(a[1], a[2] + (a[11] & 1 ? 0.88 : 1.6), a[3]);
+      cam.rotation.set(a[5], a[4], 0, "YXZ");
+      if (!rev && replay.chase) {
+        cam.position.y += 2;
+        cam.translateZ(5);
+        cam.rotation.x -= 0.25;
+      }
     }
+    level.plates.forEach((o, i) =>
+      o?.material.color.set(
+        track.events.some(
+          (e) => e.kind === "pad" && e.gate === i && e.time <= replay.time,
+        )
+          ? "#00ff88"
+          : "#985cff",
+      ),
+    );
+    memory.visible = !track.last(replay.time, "memory");
     const seek = document.querySelector<HTMLInputElement>("#seek");
     if (seek) seek.value = String(replay.time / track.duration);
   }
@@ -564,7 +597,8 @@ function frame(now: number) {
         (!menu || i === 0) && level.boxes[i].kind !== (fracture ? 1 : 2)),
   );
   rings.forEach((r, i) => {
-    r.visible = !menu && (page() === "Replay" || i >= gate);
+    r.visible =
+      !menu && i >= (page() === "Replay" ? track.sample(replay.time)[7] : gate);
     r.rotation.z = clock * 0.7;
     hooks[i].visible = !menu;
     hooks[i].rotation.y = clock;
@@ -572,21 +606,27 @@ function frame(now: number) {
   memory.visible = memory.visible && !menu;
   memory.rotation.y = clock;
   threat.rig.visible = !menu;
-  cable.visible = !!p.grapple && !menu;
-  if (p.grapple) {
-    const a = cam.position.clone();
+  const movie = page() === "Replay" || page() === "Rewind";
+  const point = movie ? track.last(replay.time, "hook")?.point : null;
+  const grapple = movie ? (point ? new V().fromArray(point) : null) : p.grapple;
+  cable.visible = !!grapple && !menu;
+  if (grapple) {
+    const a = movie
+      ? new V().fromArray(track.sample(replay.time), 1).addScaledVector(up, 1.5)
+      : cam.position.clone();
     a.y -= 0.28;
     a.x += 0.24;
-    cable.position.lerpVectors(a, p.grapple, 0.5);
-    cable.scale.y = a.distanceTo(p.grapple);
-    cable.quaternion.setFromUnitVectors(
-      up,
-      p.grapple.clone().sub(a).normalize(),
-    );
+    cable.position.lerpVectors(a, grapple, 0.5);
+    cable.scale.y = a.distanceTo(grapple);
+    cable.quaternion.setFromUnitVectors(up, grapple.clone().sub(a).normalize());
   }
   ghosts.forEach((o, i) => {
     const movie = page() === "Replay",
-      tr = movie ? (i === 0 && replay.chase ? track : null) : echoes[i],
+      tr = movie
+        ? i === 0 && (replay.chase || replay.free)
+          ? track
+          : null
+        : echoes[i],
       time = movie ? replay.time : t;
     o.visible = !!tr && time <= tr.duration;
     if (o.visible && tr) {

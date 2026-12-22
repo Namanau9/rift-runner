@@ -1,4 +1,4 @@
-import { page, save } from "./state";
+import { page, save, ui } from "./state";
 export const keys = new Set<string>();
 export const look = { yaw: 0, pitch: 0, x: 0, y: 0 };
 export function rotate(x: number, y: number) {
@@ -20,6 +20,14 @@ export function input(action: (k: string) => void, pause: () => void) {
     Object.keys(save.bind).find((a) => save.bind[a] === k) ??
     (save.bind[k] ? "" : k);
   window.onkeydown = (e) => {
+    if (page() === "Replay") {
+      keys.add(e.code);
+      if (e.code === "Escape") {
+        keys.clear();
+        ui.setState({ page: "Results" });
+      }
+      return;
+    }
     if (page() === "Play") {
       e.preventDefault();
       if (!e.repeat) {
@@ -32,7 +40,10 @@ export function input(action: (k: string) => void, pause: () => void) {
   window.onmousemove = (e) => {
     look.x = e.clientX / innerWidth - 0.5;
     look.y = e.clientY / innerHeight - 0.5;
-    if (page() === "Play" && (document.pointerLockElement || e.buttons))
+    if (
+      (page() === "Play" || page() === "Replay") &&
+      (document.pointerLockElement || e.buttons)
+    )
       rotate(e.movementX, e.movementY);
   };
   window.onmousedown = (e) => {

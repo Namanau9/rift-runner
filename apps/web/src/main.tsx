@@ -122,10 +122,25 @@ function App() {
           replay.speed = replay.speed === 2 ? 0.5 : replay.speed * 2;
           update((n) => n + 1);
         })}
-        {nav(replay.chase ? "Chase" : "First person", () => {
-          replay.chase = !replay.chase;
+        {nav(replay.paused ? "Play" : "Pause", () => {
+          replay.paused = !replay.paused;
           update((n) => n + 1);
         })}
+        {nav(
+          replay.free
+            ? "Free • WASD + drag"
+            : replay.chase
+              ? "Chase"
+              : "First person",
+          () => {
+            if (replay.free) {
+              replay.free = false;
+              replay.chase = true;
+            } else if (replay.chase) replay.chase = false;
+            else replay.free = true;
+            update((n) => n + 1);
+          },
+        )}
       </footer>
     );
   return (
