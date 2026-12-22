@@ -1,0 +1,178 @@
+import * as T from 'three'
+import R from '@dimforge/rapier3d-compat'
+import {Player} from './physics'
+import {stage,V} from './stage'
+import {keys,look,lock,pad,input} from './input'
+import {save,ui,page,show,persist,beat,tone,audio,restore} from './state'
+import {plans,generate,daily} from './routes'
+import {Track} from './replay'
+import {get,set} from 'idb-keyval'
+
+let renderer:T.WebGLRenderer,level:ReturnType<typeof stage>,p:Player
+const cam=new T.PerspectiveCamera(80,1,.06,700),up=new V(0,1,0)
+let t=0,idx=0,mode='Campaign',world=0,gate=0,clock=0,slow=4,ability=0,score=0,combo=0,lastGate=0,loop=1,warning='',until=0,acc=0,scale=1,fps=60,anchor:T.Vector3|null=null,track=new Track(),echoes:Track[]=[],sector=0
+export const replay={time:0,speed:1,chase:true}
+const hud=(id:string,s:string)=>{const e=document.getElementById(id);if(e)e.textContent=s}
+function size(){
+ cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()
+ renderer.setPixelRatio(({'Potato':.45,Low:.65,Balanced:.85,High:1,Ultra:1.5} as Record<string,number>)[save.quality]??scale)
+ renderer.setSize(innerWidth,innerHeight)
+}
+function build(plan:string){
+ level?.dispose();p?.dispose()
+ level=stage(plan,world,world+382);p=new Player(level.boxes)
+}
+export async function init(){
+ await Promise.all([R.init(),restore()])
+ const canvas=document.querySelector('canvas')!
+ renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
+ canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();pause();show('Context lost')})
+ canvas.addEventListener('webglcontextrestored',()=>location.reload())
+ window.onresize=size;size();input(action,pause);home()
+ renderer.setAnimationLoop(frame)
+}
+export function home(){world=0;build('.');echoes=[];show('Menu');document.exitPointerLock?.();size()}
+export function start(index=0,m='Campaign',next=false){
+ idx=index;mode=m;world=Math.floor(idx/5);sector=next?sector+1:0
+ build(mode==='Daily Rift'?generate(daily()):mode==='Infinite Run'?generate(853+sector):mode==='Custom'?save.custom:plans[idx])
+ echoes=[];loop=1;ui.setState({mode,index:idx});reset();resume()
+ if(mode==='Ghost Race')get('best'+idx).then(a=>{if(a&&mode===m&&index===idx)echoes=[Object.assign(new Track(),a)]})
+}
+function reset(){
+ p.reset();keys.clear();look.yaw=look.pitch=gate=t=combo=lastGate=ability=acc=0
+ slow=4;score=sector*5000;track=new Track();level.memory.visible=true
+ level.plates.forEach(o=>{if(o)o.material.color.set('#985cff')})
+ say(loop===1?'VANTA  //  Wake up, Runner.   W to run • Space to jump':'Timeline '+loop+'  //  '+echoes.length+' echoes active',3)
+}
+function say(s:string,d=1.4){warning=s;until=t+d}
+export function pause(){if(page()==='Play'){show('Paused');keys.clear();document.exitPointerLock?.()}}
+export function resume(){audio();tone();size();show('Play');lock();last=performance.now()}
+export function restart(){
+ if(track.count>1)echoes=[track,...echoes].slice(0,3)
+ loop++;reset();tone(220,.4,.15,'triangle',40);if(page()!=='Play')resume()
+}
+export function action(k:string){
+ if(page()!=='Play')return
+ if(k==='Escape')pause()
+ if(k==='KeyR')restart()
+ if(k==='KeyQ'){
+ if(p.shift()){say(p.fracture?'Fracture reality':'Base reality');tone(p.fracture?240:640,.3,.17,'triangle',p.fracture?990:160)
+ if(!save.reduced)renderer.domElement.animate([{filter:'invert(.8)'},{filter:'none'}],180)}
+ else say('Shift blocked')
+ }
+ if(k==='KeyE'&&ability<=0){
+ ability=6
+ if(save.ability==='Lift')p.vel.y=12
+ else if(save.ability==='Surge')p.vel.z-=20
+ else slow=Math.min(6,slow+2)
+ tone(200,.25,.1,'square',800)
+ }
+}
+function finish(){
+ const key=mode==='Daily Rift'?'D'+daily():mode==='Campaign'||mode==='Ghost Race'?String(idx):''
+ if(key&&(!save.best[key]||save.best[key]>t)){save.best[key]=t;set('best'+key,track).catch(()=>ui.setState({notice:'Replay storage unavailable'}))}
+ if(mode==='Campaign')save.level=Math.max(save.level,Math.min(idx+1,24))
+ persist();tone(540,.65,.25,'triangle',1620)
+ ui.setState({page:'Results',time:t,score:score+Math.max(0,Math.round((60-t)*100))})
+ document.exitPointerLock?.()
+}
+export function watch(){replay.time=0;show('Replay')}
+function fail(){
+ if(mode==='Hardcore'){show('Deleted');document.exitPointerLock?.();return}
+ show('Rewind');replay.time=t;tone(550,.6,.2,'sawtooth',35)
+}
+function step(dt:number){
+ const before=t;t+=dt;ability-=dt
+ if(t>=60&&mode!=='Practice'){fail();return}
+ const slowmo=keys.has('Mouse2')&&slow>0
+ if(slowmo)slow-=dt
+ const grounded=p.grounded,hook=p.grapple,dash=p.cooldown
+ p.step(dt*(slowmo?.4:1),keys,look.yaw,look.pitch,anchor)
+ if(grounded!==p.grounded)tone(p.grounded?98:170,.13)
+ if(!hook!==!p.grapple)tone(p.grapple?900:440,.14,.1,'triangle',130)
+ if(p.cooldown>dash)tone(80,.22,.13,'sawtooth',330)
+ const speed=Math.hypot(p.vel.x,p.vel.z),left=mode==='Practice'?60:60-t
+ const n=Math.floor(t*8)
+ if(n!==Math.floor(before*8))beat(n,speed,left,world)
+ if(Math.floor(t*30)>Math.floor(before*30)||!track.count)track.add(t,p,look.yaw,look.pitch,gate)
+ if(p.pos.y< -10){fail();return}
+ const {x,y,z,c}=level.gates[gate],pos=p.pos
+ const plate=level.plates[gate]
+ if(plate&&[pos,...level.ghosts.filter(g=>g.visible).map(g=>g.position)].some(a=>a.distanceTo(plate.position)<1.9))plate.material.color.set('#00ff88')
+ if(level.memory.visible&&pos.distanceTo(level.memory.position)<2){
+ level.memory.visible=false;score+=750;say('Memory recovered  //  The city remembers.');tone(1000)
+ if(mode==='Campaign'&&!save.memories.includes(idx)){save.memories.push(idx);persist()}}
+ if(level.laser.visible&&Math.abs(pos.z-level.laser.position.z)<.45&&Math.abs(pos.x-level.laser.position.x)<4.5&&pos.y<level.laser.position.y+.13&&pos.y+1.6>level.laser.position.y){fail();return}
+ if(Math.abs(pos.z-z)<1.6&&Math.abs(pos.x-x)<3.5&&pos.y>y-.6&&pos.y<y+6){
+ if(c==='B'&&!p.fracture){say('Q   //   Shift to fracture');return}
+ if(plate&&plate.material.color.getHex()!==0x00ff88){say('Activate violet pad to the left');return}
+ gate++;combo=t-lastGate<3.5?combo+1:1;lastGate=t;score+=100*combo+Math.floor(speed*10)
+ tone(450+gate*48,.26,.14,'triangle')
+ if(gate===level.gates.length){finish();return}
+ until=0
+ }
+}
+let last=performance.now(),adjust=0
+function frame(now:number){
+ const dt=Math.max(0,(now-last)/1000);last=now;clock+=dt
+ fps+=.05*(1/Math.max(.005,dt)-fps)
+ if(clock>adjust&&save.quality==='Auto'){
+ adjust=clock+3;scale=Math.max(.5,Math.min(1,scale+(fps<43?-.15:fps>57?.05:0)));size()
+ }
+ const menu=!['Play','Results','Paused','Replay','Rewind','Deleted'].includes(page())
+ const {scene,animate,roofs,rings,hooks,boss,laser,ghosts,cable,memory}=level
+ let fracture=p.fracture
+ if(menu){
+ cam.position.set(0,2,0);cam.rotation.set(.13+(save.reduced?0:-look.y*.06),-.38+(save.reduced?0:Math.sin(clock*.17)*.03-look.x*.1),0,'YXZ');cam.fov=66
+ }else if(page()==='Play'){
+ pad(dt,action)
+ const target=cam.getWorldDirection(new V());anchor=null
+ let best=.83
+ for(const h of hooks){const delta=h.position.clone().sub(p.pos);if(delta.length()>45)continue;const dot=delta.normalize().dot(target);if(dot>best){anchor=h.position;best=dot}}
+ acc+=Math.min(dt,.25)
+ while(acc>=1/120&&page()==='Play'){acc-=1/120;step(1/120)}
+ fracture=p.fracture
+ const speed=Math.hypot(p.vel.x,p.vel.z)
+ cam.position.copy(p.pos);cam.position.y+=p.sliding?.88:1.62+(save.reduced||!p.grounded?0:Math.sin(t*15)*Math.min(.035,speed*.003))
+ cam.rotation.set(look.pitch,look.yaw,save.reduced?0:p.wall*.12,'YXZ')
+ cam.fov+=(save.fov+(save.reduced?0:Math.min(18,speed*.65))-cam.fov)*Math.min(1,dt*8)
+ const g=level.gates[gate]
+ if(g){
+ hud('time',mode==='Practice'?'∞':Math.max(0,60-t).toFixed(2))
+ hud('stats','LOOP '+loop+'   /   '+gate+' OF '+rings.length+'    •    '+score+' PTS   ×'+combo)
+ hud('speed',Math.round(speed*3.6)+' KM/H')
+ hud('phase',(fracture?'FRACTURE':'BASE')+'   /   '+(p.cooldown>0?p.cooldown.toFixed(1):'DASH READY')+'   /   E '+(ability>0?ability.toFixed(1):save.ability)+'   /   SLOW '+Math.max(0,slow).toFixed(1))
+ hud('dot',anchor?'◇':'＋')
+ hud('hint',t<until?warning:p.pos.z<g.z-2?'Turn back • missed gate':g.c==='B'&&!fracture?'Q   /   Shift to cyan rooftops':g.c==='P'?'Touch violet pad on left • echoes can help':g.c==='S'?'C   /   Slide under beam':keys.has('Tab')?Math.round(fps)+' FPS • '+renderer.info.render.calls+' draws':(g.x-p.pos.x>2?'→ ':g.x-p.pos.x< -2?'← ':'')+Math.round(p.pos.distanceTo(new V(g.x,g.y,g.z)))+' M   /   '+(g.c==='A'?'Hold click to grapple':'Next gate'))
+ }
+ }else if(page()==='Rewind'||page()==='Replay'){
+ const rev=page()==='Rewind'
+ replay.time+=dt*(rev?-5:replay.speed)
+ if(rev&&replay.time<=Math.max(0,t-.65*5)){restart();return}
+ if(replay.time>track.duration)replay.time=0
+ const a=track.sample(replay.time);fracture=!!a[6]
+ cam.position.set(a[1],a[2]+1.6,a[3]);cam.rotation.set(a[5],a[4],0,'YXZ')
+ if(!rev&&replay.chase){cam.position.y+=2;cam.translateZ(5);cam.rotation.x-=.25}
+ const seek=document.querySelector<HTMLInputElement>('#seek');if(seek)seek.value=String(replay.time/track.duration)
+ }
+ animate(save.reduced?0:clock,fracture,cam.position.z)
+ roofs.forEach((r,i)=>r.visible=!menu||i===0?r.visible=level.boxes[i].kind!==(fracture?1:2):false)
+ rings.forEach((r,i)=>{r.visible=!menu&&(page()==='Replay'||i>=gate);r.rotation.z=clock*.7;hooks[i].visible=!menu;hooks[i].rotation.y=clock})
+ memory.visible=memory.visible&&!menu;memory.rotation.y=clock
+ boss.visible=laser.visible=!menu&&idx%5===4
+ if(boss.visible){
+ const g=level.gates[Math.min(gate,rings.length-1)]
+ boss.position.set(Math.sin(t)*6,g.y+10,g.z-14);boss.rotation.y=t
+ laser.position.set(g.x+[0,2,0,3,2][world]*Math.sin(t*3),g.y+.45,g.z+5+[0,0,2,1,3][world]*Math.sin(3*t))
+ }
+ cable.visible=!!p.grapple&&!menu
+ if(p.grapple){
+ const a=cam.position.clone();a.y-=.28;a.x+=.24
+ cable.position.lerpVectors(a,p.grapple,.5);cable.scale.y=a.distanceTo(p.grapple);cable.quaternion.setFromUnitVectors(up,p.grapple.clone().sub(a).normalize())}
+ ghosts.forEach((o,i)=>{
+ const movie=page()==='Replay',tr=movie?i===0&&replay.chase?track:null:echoes[i],time=movie?replay.time:t
+ o.visible=!!tr&&time<=tr.duration
+ if(o.visible&&tr){const a=tr.sample(time);o.position.set(a[1],a[2],a[3]);o.rotation.y=a[4];o.children.slice(2).forEach((part,j)=>part.rotation.x=Math.sin(time*13)*(j===0||j===3?.65:-.65))}})
+ cam.updateProjectionMatrix();renderer.render(scene,cam)
+}
+
